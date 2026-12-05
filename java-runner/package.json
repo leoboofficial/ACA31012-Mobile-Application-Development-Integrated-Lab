@@ -1,0 +1,13 @@
+{
+  "name": "android-lab-runner",
+  "version": "2.0.0",
+  "description": "MobileLabPro ACA31012 Android XML/Java/Kotlin Execution Runner for Render",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  }
+}
