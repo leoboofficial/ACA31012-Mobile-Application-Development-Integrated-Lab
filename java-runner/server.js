@@ -102,7 +102,8 @@ function parseProjectFiles(rawCode) {
 function validateXmlTags(xml, fileName) {
   const cleaned = xml.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').trim();
   if (!cleaned) return `${fileName}: XML file is empty.`;
-  const tagRegex = /<\/?([A-Za-z0-9_.:-]+)(?:\s+[^>]*)?(\/?)>/g;
+  // Match tags while ignoring inside quotes or attributes
+  const tagRegex = /<\/?([A-Za-z0-9_.:-]+)(?:\s+(?:[^>"\']|"[^"]*"|\'[^\']*\')*)?(\/?)>/g;
   const stack = [];
   let match;
   while ((match = tagRegex.exec(cleaned)) !== null) {
