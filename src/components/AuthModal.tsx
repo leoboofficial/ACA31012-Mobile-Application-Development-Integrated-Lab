@@ -364,15 +364,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           </div>
         )}
-
-        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>Switch Portal:</span>
-          <div className="flex items-center gap-3 font-semibold">
-            <a href="#/student" className="text-emerald-700 hover:underline">Student IDE</a>
-            <a href="#/faculty" className="text-indigo-700 hover:underline">Faculty Portal</a>
-            <a href="#/coordinator" className="text-violet-700 hover:underline">Coordinator</a>
-          </div>
-        </div>
       </div>
     </div>
   );
