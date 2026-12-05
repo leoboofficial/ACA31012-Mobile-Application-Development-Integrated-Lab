@@ -108,6 +108,8 @@ export interface Exercise {
   category: string;
   difficulty: 'Easy' | 'Medium' | 'Hard';
   assessmentType?: AssessmentType;
+  section?: string; // e.g. 'A', 'B', 'C' or 'ALL'
+  batch?: string;   // e.g. 'A', 'B' or 'ALL'
   openTime: string; // ISO string or datetime-local
   closeTime: string; // ISO string or datetime-local
   publicInput: string;
@@ -187,6 +189,8 @@ export interface StudentRecord {
   regNo: string;
   name: string;
   department: string;
+  section?: string; // e.g. 'A', 'B', 'C'
+  batch?: string;   // e.g. 'A', 'B'
   submissionsCount?: number;
   violationsCount?: number;
 }
@@ -195,6 +199,8 @@ export interface FacultyRecord {
   email: string;
   name: string;
   department: string;
+  section?: string; // e.g. 'A', 'B', 'C'
+  batch?: string;   // e.g. 'A', 'B'
 }
 
 export interface ExecutionResult {

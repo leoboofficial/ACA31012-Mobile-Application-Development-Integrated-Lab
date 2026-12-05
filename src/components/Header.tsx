@@ -71,16 +71,6 @@ export const Header: React.FC<HeaderProps> = ({
                   <Terminal className="w-4 h-4 text-emerald-600" />
                   <span>MOBILE LAB Workspace</span>
                 </div>
-                {isVerified && currentUser.role === 'FACULTY' && (
-                  <button
-                    onClick={() => onSelectTab('faculty')}
-                    className="text-xs text-indigo-700 hover:text-indigo-800 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200 font-semibold transition flex items-center gap-1.5 shadow-xs whitespace-nowrap"
-                    title="Return to Faculty Portal"
-                  >
-                    <GraduationCap className="w-3.5 h-3.5" />
-                    <span>Return to Faculty</span>
-                  </button>
-                )}
               </div>
             ) : currentTab === 'coordinator' ? (
               /* Coordinator Portal - Shows Coordinator Badge and Faculty Portal quick switch when authenticated */
