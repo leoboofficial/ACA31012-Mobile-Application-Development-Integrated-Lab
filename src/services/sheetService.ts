@@ -746,6 +746,8 @@ export class SheetService {
       email: handler.email.trim().toLowerCase(),
       name: handler.name.trim(),
       department: handler.department.trim(),
+      section: (handler.section || 'ALL').trim(),
+      batch: (handler.batch || 'ALL').trim(),
       originalEmail: originalEmail ? originalEmail.trim().toLowerCase() : undefined,
     });
   }

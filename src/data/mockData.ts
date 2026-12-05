@@ -1474,6 +1474,8 @@ export const INITIAL_STUDENTS: StudentRecord[] = [
     regNo: '2411001',
     name: 'Tharun',
     department: 'Department of Computer Applications (BCA Cybersecurity)',
+    section: 'A',
+    batch: 'A',
     submissionsCount: 0,
     violationsCount: 0,
   },
@@ -1484,6 +1486,8 @@ export const INITIAL_FACULTY: FacultyRecord[] = [
     email: 'faculty@hindustanuniv.ac.in',
     name: 'Dr. Sathish Kumar M',
     department: 'Department of Computer Applications',
+    section: 'ALL',
+    batch: 'ALL',
   },
 ];
 

@@ -460,6 +460,8 @@ function executeDynamicAndroidHandler(
 }
 
 export class AndroidRunnerService {
+  private static dockerCallCount = 0;
+
   static async execute(
     code: string,
     input: string = '',
@@ -489,42 +491,62 @@ export class AndroidRunnerService {
       });
     }
 
-    // 1. Try Remote Docker Android Runner if configured & not forced built-in
+    // 1. Try Remote Docker Android Runner (supports round-robin & automatic failover across multiple Render Docker instances)
     if (
       options?.remoteUrl &&
       !options?.forceBuiltin &&
-      options.remoteUrl.startsWith('http') &&
+      options.remoteUrl.includes('http') &&
       !options.remoteUrl.includes('YOUR-RENDER-APP-NAME')
     ) {
-      const cleanUrl = options.remoteUrl.trim().replace(/\/+$/, '');
-      const endpoint = cleanUrl.endsWith('/execute') ? cleanUrl : `${cleanUrl}/execute`;
-      try {
-        const resp = await fetch(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': options.apiSecret || 'MY_SECURE_LAB_KEY_123',
-          },
-          body: JSON.stringify({
-            code,
-            input: input || '',
-            expectedOutput: expectedOutput || '',
-          }),
-        });
-        if (resp.ok) {
-          const data = await resp.json();
-          return {
-            passed: Boolean(data.passed),
-            isError: Boolean(data.isError),
-            isTimeout: Boolean(data.isTimeout),
-            log: String(data.log || (data.passed ? 'PASSED' : 'FAILED')),
-            actualOutput: String(data.actualOutput || ''),
-            expectedOutput: expectedOutput.trim(),
-            executionTimeMs: Math.round(performance.now() - startTime),
-          };
+      const endpointsList = options.remoteUrl
+        .split(/[,;\n]+/)
+        .map((u) => u.trim().replace(/\/+$/, ''))
+        .filter((u) => u.startsWith('http') && !u.includes('YOUR-RENDER-APP-NAME'));
+
+      if (endpointsList.length > 0) {
+        // Round-robin offset so traffic distributes across all faculties' Dockers
+        const startIndex = (AndroidRunnerService.dockerCallCount++) % endpointsList.length;
+        const orderedList = [
+          ...endpointsList.slice(startIndex),
+          ...endpointsList.slice(0, startIndex),
+        ];
+
+        for (const rawUrl of orderedList) {
+          const endpoint = rawUrl.endsWith('/execute') ? rawUrl : `${rawUrl}/execute`;
+          try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 12000); // 12s failover timeout
+            const resp = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': options.apiSecret || 'MY_SECURE_LAB_KEY_123',
+              },
+              body: JSON.stringify({
+                code,
+                input: input || '',
+                expectedOutput: expectedOutput || '',
+              }),
+              signal: controller.signal,
+            });
+            clearTimeout(timeoutId);
+
+            if (resp.ok) {
+              const data = await resp.json();
+              return {
+                passed: Boolean(data.passed),
+                isError: Boolean(data.isError),
+                isTimeout: Boolean(data.isTimeout),
+                log: String(data.log || (data.passed ? 'PASSED' : 'FAILED')),
+                actualOutput: String(data.actualOutput || ''),
+                expectedOutput: expectedOutput.trim(),
+                executionTimeMs: Math.round(performance.now() - startTime),
+              };
+            }
+          } catch (err) {
+            console.warn(`Docker endpoint ${rawUrl} failed or busy, trying next instance in round-robin pool:`, err);
+          }
         }
-      } catch (err) {
-        console.warn('Remote Docker Android runner unreachable, using built-in engine:', err);
       }
     }
 

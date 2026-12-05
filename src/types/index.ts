@@ -95,6 +95,8 @@ export interface User {
   name: string;
   regNo?: string;
   department?: string;
+  section?: string;
+  batch?: string;
   verifiedViaSheet?: boolean;
   mustChangePassword?: boolean;
 }

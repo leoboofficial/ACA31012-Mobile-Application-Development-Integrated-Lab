@@ -556,7 +556,8 @@ function saveExercise(data) {
   const standardHeaders = [
     'Exercise ID', 'Title', 'Description', 'Open Time', 'Close Time',
     'Public Input', 'Public Output', 'Private Input', 'Private Output',
-    'Starter Code', 'Category', 'Difficulty', 'Assessment Type', 'Aim', 'Algorithm'
+    'Starter Code', 'Category', 'Difficulty', 'Assessment Type', 'Aim', 'Algorithm',
+    'Section', 'Batch'
   ];
 
   if (sheet.getLastRow() === 0) {
@@ -577,6 +578,8 @@ function saveExercise(data) {
     ensureHeader('Assessment Type');
     ensureHeader('Aim');
     ensureHeader('Algorithm');
+    ensureHeader('Section');
+    ensureHeader('Batch');
   }
 
   const rows = sheet.getDataRange().getValues();
@@ -610,7 +613,9 @@ function saveExercise(data) {
     'difficulty': data.difficulty || 'Easy',
     'assessment type': assessmentType,
     'aim': data.aim !== undefined ? String(data.aim) : '',
-    'algorithm': data.algorithm !== undefined ? String(data.algorithm) : ''
+    'algorithm': data.algorithm !== undefined ? String(data.algorithm) : '',
+    'section': data.section ? String(data.section).toUpperCase().trim() : 'ALL',
+    'batch': data.batch ? String(data.batch).toUpperCase().trim() : 'ALL'
   };
 
   const totalCols = Math.max(headers.length, standardHeaders.length);
@@ -681,6 +686,8 @@ function getActiveExercises() {
   const typeIdx = headers.indexOf('assessment type') !== -1 ? headers.indexOf('assessment type') : 12;
   const aimIdx = headers.indexOf('aim');
   const algoIdx = headers.indexOf('algorithm');
+  const secIdx = headers.indexOf('section');
+  const batchIdx = headers.indexOf('batch');
 
   const now = new Date().getTime();
   const active = [];
@@ -712,7 +719,9 @@ function getActiveExercises() {
       starterCode: row[starterIdx] !== undefined ? String(row[starterIdx]) : '',
       category: row[catIdx] ? String(row[catIdx]) : 'Android UI & Events',
       difficulty: row[diffIdx] ? String(row[diffIdx]) : 'Easy',
-      assessmentType: rawType === 'ESE' ? 'ESE' : 'LAB'
+      assessmentType: rawType === 'ESE' ? 'ESE' : 'LAB',
+      section: secIdx !== -1 && row[secIdx] ? String(row[secIdx]).trim().toUpperCase() : 'ALL',
+      batch: batchIdx !== -1 && row[batchIdx] ? String(row[batchIdx]).trim().toUpperCase() : 'ALL'
     });
   }
   return active;
@@ -1160,7 +1169,9 @@ function getStudents() {
       email: email,
       regNo: regNo,
       name: String(rows[i][2] || '').trim(),
-      department: String(rows[i][3] || 'Department of Computer Applications').trim()
+      department: String(rows[i][3] || 'Department of Computer Applications').trim(),
+      section: rows[i][4] ? String(rows[i][4]).trim().toUpperCase() : 'A',
+      batch: rows[i][5] ? String(rows[i][5]).trim().toUpperCase() : 'A'
     });
   }
   return results;
@@ -1172,12 +1183,15 @@ function addStudent(payload) {
   const regNo = (payload.regNo || '').toString().trim().toUpperCase();
   const name = (payload.name || '').toString().trim();
   const dept = (payload.department || 'Department of Computer Applications').toString().trim();
+  const sec = (payload.section || 'A').toString().trim().toUpperCase();
+  const batch = (payload.batch || 'A').toString().trim().toUpperCase();
+
   if (!email || !regNo) return { success: false, error: 'Email and RegNo are required' };
 
   const sheet = getSheet('Students');
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['Email', 'RegNo', 'Name', 'Department']);
-    sheet.getRange(1, 1, 1, 4).setFontWeight('bold');
+    sheet.appendRow(['Email', 'RegNo', 'Name', 'Department', 'Section', 'Batch']);
+    sheet.getRange(1, 1, 1, 6).setFontWeight('bold');
   }
 
   const rows = sheet.getDataRange().getValues();
@@ -1185,15 +1199,15 @@ function addStudent(payload) {
     const rEmail = String(rows[i][0] || '').trim().toLowerCase();
     const rReg = String(rows[i][1] || '').trim().toUpperCase();
     if (rEmail === email || rReg === regNo) {
-      const range = sheet.getRange(i + 1, 1, 1, 4);
+      const range = sheet.getRange(i + 1, 1, 1, 6);
       range.setNumberFormat('@');
-      range.setValues([[email, regNo, name, dept]]);
+      range.setValues([[email, regNo, name, dept, sec, batch]]);
       return { success: true, message: 'Student ' + regNo + ' updated in Students sheet!' };
     }
   }
 
-  sheet.appendRow([email, regNo, name, dept]);
-  sheet.getRange(sheet.getLastRow(), 1, 1, 4).setNumberFormat('@');
+  sheet.appendRow([email, regNo, name, dept, sec, batch]);
+  sheet.getRange(sheet.getLastRow(), 1, 1, 6).setNumberFormat('@');
   return { success: true, message: 'Student ' + regNo + ' added to Students sheet!' };
 }
 
@@ -1426,7 +1440,9 @@ function getFaculty() {
     results.push({
       email: email,
       name: name,
-      department: department
+      department: department,
+      section: rows[i][3] ? String(rows[i][3]).trim().toUpperCase() : 'ALL',
+      batch: rows[i][4] ? String(rows[i][4]).trim().toUpperCase() : 'ALL'
     });
   }
   return results;
@@ -1437,6 +1453,8 @@ function saveFaculty(payload) {
   const cleanEmail = String(payload.email || '').trim().toLowerCase();
   const cleanName = String(payload.name || '').trim();
   const cleanDept = String(payload.department || 'Department of Computer Applications').trim();
+  const cleanSection = String(payload.section || 'ALL').trim().toUpperCase();
+  const cleanBatch = String(payload.batch || 'ALL').trim().toUpperCase();
   const originalEmail = String(payload.originalEmail || '').trim().toLowerCase();
 
   if (!cleanEmail || !cleanName || !cleanDept) {
@@ -1445,8 +1463,8 @@ function saveFaculty(payload) {
 
   const sheet = getSheet('Faculty');
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['Email', 'Name', 'Department']);
-    sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    sheet.appendRow(['Email', 'Name', 'Department', 'Section', 'Batch']);
+    sheet.getRange(1, 1, 1, 5).setFontWeight('bold');
   }
 
   const rows = sheet.getDataRange().getValues();
@@ -1471,14 +1489,14 @@ function saveFaculty(payload) {
   }
 
   if (targetRowIndex > 0) {
-    const range = sheet.getRange(targetRowIndex, 1, 1, 3);
+    const range = sheet.getRange(targetRowIndex, 1, 1, 5);
     range.setNumberFormat('@');
-    range.setValues([[cleanEmail, cleanName, cleanDept]]);
+    range.setValues([[cleanEmail, cleanName, cleanDept, cleanSection, cleanBatch]]);
     return { success: true, message: 'Updated course teacher "' + cleanName + '" in Faculty sheet!' };
   }
 
-  sheet.appendRow([cleanEmail, cleanName, cleanDept]);
-  sheet.getRange(sheet.getLastRow(), 1, 1, 3).setNumberFormat('@');
+  sheet.appendRow([cleanEmail, cleanName, cleanDept, cleanSection, cleanBatch]);
+  sheet.getRange(sheet.getLastRow(), 1, 1, 5).setNumberFormat('@');
   return { success: true, message: 'Added course teacher "' + cleanName + '" to Faculty sheet!' };
 }
 
@@ -1692,21 +1710,22 @@ function setupAllSheets() {
     exSheet.appendRow([
       'Exercise ID', 'Title', 'Description', 'Open Time', 'Close Time',
       'Public Input', 'Public Output', 'Private Input', 'Private Output',
-      'Starter Code', 'Category', 'Difficulty', 'Assessment Type', 'Aim', 'Algorithm'
+      'Starter Code', 'Category', 'Difficulty', 'Assessment Type', 'Aim', 'Algorithm',
+      'Section', 'Batch'
     ]);
-    exSheet.getRange(1, 1, 1, 15).setFontWeight('bold');
+    exSheet.getRange(1, 1, 1, 17).setFontWeight('bold');
   }
 
   const facSheet = getSheet('Faculty');
   if (facSheet.getLastRow() === 0) {
-    facSheet.appendRow(['Email', 'Name', 'Department']);
-    facSheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    facSheet.appendRow(['Email', 'Name', 'Department', 'Section', 'Batch']);
+    facSheet.getRange(1, 1, 1, 5).setFontWeight('bold');
   }
 
   const stuSheet = getSheet('Students');
   if (stuSheet.getLastRow() === 0) {
-    stuSheet.appendRow(['Email', 'RegNo', 'Name', 'Department']);
-    stuSheet.getRange(1, 1, 1, 4).setFontWeight('bold');
+    stuSheet.appendRow(['Email', 'RegNo', 'Name', 'Department', 'Section', 'Batch']);
+    stuSheet.getRange(1, 1, 1, 6).setFontWeight('bold');
   }
 
   const loginSheet = getSheet('LoginAudit');

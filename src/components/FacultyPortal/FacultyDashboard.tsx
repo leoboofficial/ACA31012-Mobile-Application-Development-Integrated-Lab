@@ -73,6 +73,14 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
   const [eseTitleDraft, setEseTitleDraft] = useState(examConfig.eseTitle || 'End Semester Practical Examination');
   const [togglingEse, setTogglingEse] = useState(false);
 
+  // Section & Batch Scoping (defaults to faculty's assigned section/batch or ALL)
+  const [selectedSection, setSelectedSection] = useState<string>(
+    currentUser.section && currentUser.section !== 'ALL' ? currentUser.section : 'ALL'
+  );
+  const [selectedBatch, setSelectedBatch] = useState<string>(
+    currentUser.batch && currentUser.batch !== 'ALL' ? currentUser.batch : 'ALL'
+  );
+
   React.useEffect(() => {
     setEseTitleDraft(examConfig.eseTitle || 'End Semester Practical Examination');
   }, [examConfig.eseTitle]);
@@ -103,16 +111,50 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
     }
   };
 
-  const passedCount = submissions.filter((s) => s.status === 'ALL TEST CASES PASSED').length;
-  const passRate = submissions.length > 0 ? Math.round((passedCount / submissions.length) * 100) : 0;
-  const highRiskViolations = violations.filter((v) => v.severity === 'high').length;
+  // Scoped datasets based on selected section and batch
+  const scopedStudents = React.useMemo(() => {
+    return students.filter((stu) => {
+      if (selectedSection !== 'ALL') {
+        const s = (stu.section || 'ALL').trim().toUpperCase();
+        if (s !== 'ALL' && s !== selectedSection) return false;
+      }
+      if (selectedBatch !== 'ALL') {
+        const b = (stu.batch || 'ALL').trim().toUpperCase();
+        if (b !== 'ALL' && b !== selectedBatch) return false;
+      }
+      return true;
+    });
+  }, [students, selectedSection, selectedBatch]);
+
+  const scopedStudentRegs = React.useMemo(() => {
+    return new Set(scopedStudents.map((s) => s.regNo.trim().toUpperCase()));
+  }, [scopedStudents]);
+
+  const scopedSubmissions = React.useMemo(() => {
+    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return submissions;
+    return submissions.filter((s) => scopedStudentRegs.has(s.regNo.trim().toUpperCase()));
+  }, [submissions, scopedStudentRegs, selectedSection, selectedBatch]);
+
+  const scopedEvaluations = React.useMemo(() => {
+    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return evaluations;
+    return evaluations.filter((e) => scopedStudentRegs.has((e.regNo || '').trim().toUpperCase()));
+  }, [evaluations, scopedStudentRegs, selectedSection, selectedBatch]);
+
+  const scopedViolations = React.useMemo(() => {
+    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return violations;
+    return violations.filter((v) => scopedStudentRegs.has((v.regNo || '').trim().toUpperCase()));
+  }, [violations, scopedStudentRegs, selectedSection, selectedBatch]);
+
+  const passedCount = scopedSubmissions.filter((s) => s.status === 'ALL TEST CASES PASSED').length;
+  const passRate = scopedSubmissions.length > 0 ? Math.round((passedCount / scopedSubmissions.length) * 100) : 0;
+  const highRiskViolations = scopedViolations.filter((v) => v.severity === 'high').length;
 
   const evalSummary = React.useMemo(() => {
     const seen = new Set<string>();
     let approved = 0;
     let pending = 0;
 
-    evaluations.forEach((e) => {
+    scopedEvaluations.forEach((e) => {
       const reg = (e.regNo || '').trim().toUpperCase();
       const mode = e.assessmentType === 'ESE' ? 'ESE' : 'LAB';
       if (!reg) return;
@@ -124,7 +166,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
       }
     });
 
-    submissions.forEach((s) => {
+    scopedSubmissions.forEach((s) => {
       const reg = (s.regNo || '').trim().toUpperCase();
       const mode =
         s.assessmentType === 'ESE'
@@ -141,7 +183,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
     });
 
     return { total: seen.size, approved, pending };
-  }, [evaluations, submissions, exercises]);
+  }, [scopedEvaluations, scopedSubmissions, exercises]);
 
   return (
     <div className="space-y-6">
@@ -155,6 +197,40 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
             <p className="text-xs text-slate-500 mt-1">
               Schedule ACA31012 Mobile Application Development labs, monitor live anti-cheating signals, and audit Android XML &amp; Java/Kotlin submissions.
             </p>
+
+            {/* Assigned Section & Batch and Scope Filter */}
+            <div className="flex items-center gap-2 mt-2.5 flex-wrap">
+              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assigned:</span>
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
+                Section: {currentUser.section || 'ALL'}
+              </span>
+              <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200">
+                Batch: {currentUser.batch || 'ALL'}
+              </span>
+
+              <div className="flex items-center gap-1.5 ml-2 pl-2.5 border-l border-slate-300 text-xs">
+                <span className="text-slate-500 font-semibold">Filter Scope:</span>
+                <select
+                  value={selectedSection}
+                  onChange={(e) => setSelectedSection(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Sections</option>
+                  <option value="A">Section A</option>
+                  <option value="B">Section B</option>
+                  <option value="C">Section C</option>
+                </select>
+                <select
+                  value={selectedBatch}
+                  onChange={(e) => setSelectedBatch(e.target.value)}
+                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                >
+                  <option value="ALL">All Batches</option>
+                  <option value="A">Batch A</option>
+                  <option value="B">Batch B</option>
+                </select>
+              </div>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -355,7 +431,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               <span>Enrolled Students</span>
               <Users className="w-4 h-4 text-amber-600" />
             </div>
-            <div className="text-2xl font-black text-slate-900">{students.length}</div>
+            <div className="text-2xl font-black text-slate-900">{scopedStudents.length}</div>
             <div className="text-[10px] text-amber-600 font-semibold mt-0.5">Registration Roster &rarr;</div>
           </div>
         </div>
@@ -394,7 +470,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
           }`}
         >
           <FileCheck2 className="w-4 h-4" />
-          Submissions Hub ({submissions.length})
+          Submissions Hub ({scopedSubmissions.length})
         </button>
         <button
           onClick={() => setActiveSubTab('violations')}
@@ -405,7 +481,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
           }`}
         >
           <ShieldAlert className="w-4 h-4" />
-          Anti-Cheating Monitor ({violations.length})
+          Anti-Cheating Monitor ({scopedViolations.length})
         </button>
         <button
           onClick={() => setActiveSubTab('roster')}
@@ -416,7 +492,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
           }`}
         >
           <Users className="w-4 h-4" />
-          Student Roster ({students.length})
+          Student Roster ({scopedStudents.length})
         </button>
       </div>
 
@@ -424,11 +500,11 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
       <div>
         {activeSubTab === 'evaluations' && (
           <LabRecordEvaluations
-            students={students}
-            submissions={submissions}
-            violations={violations}
+            students={scopedStudents}
+            submissions={scopedSubmissions}
+            violations={scopedViolations}
             exercises={exercises}
-            evaluations={evaluations}
+            evaluations={scopedEvaluations}
             loginAudit={loginAudit}
             currentUser={currentUser}
             rubricConfig={rubricConfig}
@@ -448,22 +524,22 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
         )}
         {activeSubTab === 'submissions' && (
           <SubmissionsHub
-            submissions={submissions}
+            submissions={scopedSubmissions}
             exercises={exercises}
-            students={students}
-            violations={violations}
+            students={scopedStudents}
+            violations={scopedViolations}
             loginAudit={loginAudit}
-            evaluations={evaluations}
+            evaluations={scopedEvaluations}
             rubricConfig={rubricConfig}
             currentUser={currentUser}
             onSaveEvaluation={onSaveEvaluation}
           />
         )}
         {activeSubTab === 'violations' && (
-          <AntiCheatingCenter violations={violations} loginAudit={loginAudit} />
+          <AntiCheatingCenter violations={scopedViolations} loginAudit={loginAudit} />
         )}
         {activeSubTab === 'roster' && (
-          <StudentRoster students={students} onAddStudent={onAddStudent} />
+          <StudentRoster students={scopedStudents} onAddStudent={onAddStudent} />
         )}
       </div>
 
@@ -472,9 +548,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
         exercises={exercises}
-        submissions={submissions}
-        students={students}
-        violations={violations}
+        submissions={scopedSubmissions}
+        students={scopedStudents}
+        violations={scopedViolations}
       />
     </div>
   );

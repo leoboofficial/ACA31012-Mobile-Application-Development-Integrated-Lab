@@ -43,12 +43,27 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const isEseMode = Boolean(examConfig?.eseEnabled);
 
   // When ESE Mode is ON, students see ONLY ESE Practical questions; otherwise only LAB exercises
+  // Scoped to student's assigned Section and Batch
   const visibleExercises = useMemo(() => {
     return exercises.filter((ex) => {
       const exType = ex.assessmentType === 'ESE' ? 'ESE' : 'LAB';
-      return isEseMode ? exType === 'ESE' : exType === 'LAB';
+      if (isEseMode ? exType !== 'ESE' : exType !== 'LAB') return false;
+
+      const stuSec = (currentUser.section || '').trim().toUpperCase();
+      const exSec = (ex.section || 'ALL').trim().toUpperCase();
+      if (stuSec && stuSec !== 'ALL' && exSec !== 'ALL' && exSec !== stuSec) {
+        return false;
+      }
+
+      const stuBatch = (currentUser.batch || '').trim().toUpperCase();
+      const exBatch = (ex.batch || 'ALL').trim().toUpperCase();
+      if (stuBatch && stuBatch !== 'ALL' && exBatch !== 'ALL' && exBatch !== stuBatch) {
+        return false;
+      }
+
+      return true;
     });
-  }, [exercises, isEseMode]);
+  }, [exercises, isEseMode, currentUser.section, currentUser.batch]);
 
   const visibleExerciseIds = useMemo(
     () => new Set(visibleExercises.map((e) => e.id)),
@@ -139,6 +154,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 {currentUser.regNo ? `${currentUser.regNo} • ` : ''}
                 {currentUser.email}
               </span>
+              {currentUser.section && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  Sec: {currentUser.section}
+                </span>
+              )}
+              {currentUser.batch && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-teal-100 text-teal-800 border border-teal-200">
+                  Batch: {currentUser.batch}
+                </span>
+              )}
             </div>
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">
               Welcome, {currentUser.name}

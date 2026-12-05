@@ -14,12 +14,16 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
   const [email, setEmail] = useState('');
   const [regNo, setRegNo] = useState('');
   const [department, setDepartment] = useState('Department of Computer Applications');
+  const [section, setSection] = useState('A');
+  const [batch, setBatch] = useState('A');
 
   const filtered = students.filter(
     (s) =>
       s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.regNo.toLowerCase().includes(search.toLowerCase()) ||
-      s.email.toLowerCase().includes(search.toLowerCase())
+      s.email.toLowerCase().includes(search.toLowerCase()) ||
+      (s.section && s.section.toLowerCase().includes(search.toLowerCase())) ||
+      (s.batch && s.batch.toLowerCase().includes(search.toLowerCase()))
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -30,12 +34,16 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
       email: email.trim().toLowerCase(),
       regNo: regNo.trim().toUpperCase(),
       department,
+      section: section.trim().toUpperCase() || 'A',
+      batch: batch.trim().toUpperCase() || 'A',
       submissionsCount: 0,
       violationsCount: 0,
     });
     setName('');
     setEmail('');
     setRegNo('');
+    setSection('A');
+    setBatch('A');
     setShowAddModal(false);
   };
 
@@ -80,6 +88,8 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
                 <th className="py-3 px-4">Student Name</th>
                 <th className="py-3 px-4">Institutional Email</th>
                 <th className="py-3 px-4">Department</th>
+                <th className="py-3 px-4">Section</th>
+                <th className="py-3 px-4">Batch</th>
                 <th className="py-3 px-4 text-center">Submissions</th>
                 <th className="py-3 px-4 text-center">Proctoring Flags</th>
               </tr>
@@ -87,7 +97,7 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={8} className="py-8 text-center text-slate-400">
                     No students currently enrolled. Click "Enroll New Student" to add candidates.
                   </td>
                 </tr>
@@ -98,6 +108,16 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
                     <td className="py-3 px-4 font-semibold text-slate-900">{s.name}</td>
                     <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">{s.email}</td>
                     <td className="py-3 px-4 text-slate-700">{s.department}</td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-[11px]">
+                        {s.section || 'A'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 font-bold border border-teal-200 text-[11px]">
+                        {s.batch || 'A'}
+                      </span>
+                    </td>
                     <td className="py-3 px-4 text-center">
                       <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[11px] border border-slate-200">
                         {s.submissionsCount || 0}
@@ -177,6 +197,30 @@ export const StudentRoster: React.FC<StudentRosterProps> = ({ students, onAddStu
                   onChange={(e) => setDepartment(e.target.value)}
                   className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Section</label>
+                  <input
+                    type="text"
+                    required
+                    value={section}
+                    onChange={(e) => setSection(e.target.value)}
+                    placeholder="e.g. A, B, C"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-xs text-slate-900 uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Batch</label>
+                  <input
+                    type="text"
+                    required
+                    value={batch}
+                    onChange={(e) => setBatch(e.target.value)}
+                    placeholder="e.g. A, B"
+                    className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-xs text-slate-900 uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
               </div>
               <div className="flex items-center justify-end gap-3 pt-3">
                 <button

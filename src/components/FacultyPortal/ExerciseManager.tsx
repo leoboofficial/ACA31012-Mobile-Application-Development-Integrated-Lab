@@ -39,6 +39,10 @@ export const ExerciseManager: React.FC<ExerciseManagerProps> = ({
   const [category, setCategory] = useState('Android UI & Logic');
   const [difficulty, setDifficulty] = useState<'Easy' | 'Medium' | 'Hard'>('Easy');
   const [assessmentType, setAssessmentType] = useState<AssessmentType>('LAB');
+  const [section, setSection] = useState('ALL');
+  const [batch, setBatch] = useState('ALL');
+  const [sectionFilter, setSectionFilter] = useState('ALL');
+  const [batchFilter, setBatchFilter] = useState('ALL');
   const [openTime, setOpenTime] = useState('');
   const [closeTime, setCloseTime] = useState('');
   const [publicInput, setPublicInput] = useState('');
@@ -298,6 +302,8 @@ public class MainActivity extends AppCompatActivity {
     setEditingEx(null);
     const targetType: AssessmentType = defaultType || (typeFilter === 'ESE' ? 'ESE' : 'LAB');
     setAssessmentType(targetType);
+    setSection('ALL');
+    setBatch('ALL');
     const now = new Date();
     const close = new Date(Date.now() + 3600000 * 24 * 30);
     setOpenTime(now.toISOString().slice(0, 16));
@@ -316,6 +322,8 @@ public class MainActivity extends AppCompatActivity {
     setCategory(ex.category || 'Android UI & Logic');
     setDifficulty(ex.difficulty || 'Easy');
     setAssessmentType(ex.assessmentType === 'ESE' ? 'ESE' : 'LAB');
+    setSection(ex.section || 'ALL');
+    setBatch(ex.batch || 'ALL');
     setOpenTime(ex.openTime);
     setCloseTime(ex.closeTime);
     setPublicInput(ex.publicInput);
@@ -349,6 +357,9 @@ public class MainActivity extends AppCompatActivity {
         : exercises.filter((ex) => ex.assessmentType === 'ESE').length + 1;
     const generatedId = `${prefix}${nextNum}_${Date.now().toString().slice(-3)}`;
 
+    const cleanSec = section.trim().toUpperCase() || 'ALL';
+    const cleanBatch = batch.trim().toUpperCase() || 'ALL';
+
     const exerciseToSave: Exercise = {
       id: editingEx ? editingEx.id : generatedId,
       title,
@@ -358,6 +369,8 @@ public class MainActivity extends AppCompatActivity {
       category,
       difficulty,
       assessmentType,
+      section: cleanSec,
+      batch: cleanBatch,
       openTime,
       closeTime,
       publicInput,
@@ -399,9 +412,19 @@ public class MainActivity extends AppCompatActivity {
   const labCount = exercises.filter((e) => (e.assessmentType || 'LAB') !== 'ESE').length;
   const eseCount = exercises.filter((e) => e.assessmentType === 'ESE').length;
   const displayedExercises = exercises.filter((e) => {
-    if (typeFilter === 'ALL') return true;
-    const t: AssessmentType = e.assessmentType === 'ESE' ? 'ESE' : 'LAB';
-    return t === typeFilter;
+    if (typeFilter !== 'ALL') {
+      const t: AssessmentType = e.assessmentType === 'ESE' ? 'ESE' : 'LAB';
+      if (t !== typeFilter) return false;
+    }
+    if (sectionFilter !== 'ALL') {
+      const s = (e.section || 'ALL').trim().toUpperCase();
+      if (s !== 'ALL' && s !== sectionFilter) return false;
+    }
+    if (batchFilter !== 'ALL') {
+      const b = (e.batch || 'ALL').trim().toUpperCase();
+      if (b !== 'ALL' && b !== batchFilter) return false;
+    }
+    return true;
   });
 
   return (
@@ -434,40 +457,70 @@ public class MainActivity extends AppCompatActivity {
         </div>
       </div>
 
-      {/* Assessment Type Filter Strip */}
-      <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs">
-        <button
-          onClick={() => setTypeFilter('ALL')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-            typeFilter === 'ALL'
-              ? 'bg-slate-900 text-white shadow-2xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          All Experiments ({exercises.length})
-        </button>
-        <button
-          onClick={() => setTypeFilter('LAB')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-            typeFilter === 'LAB'
-              ? 'bg-indigo-600 text-white shadow-2xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <FlaskConical className="w-3.5 h-3.5" />
-          Lab Exercises ({labCount})
-        </button>
-        <button
-          onClick={() => setTypeFilter('ESE')}
-          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
-            typeFilter === 'ESE'
-              ? 'bg-rose-600 text-white shadow-2xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <GraduationCap className="w-3.5 h-3.5" />
-          ESE Practical Questions ({eseCount})
-        </button>
+      {/* Assessment Type & Section/Batch Filter Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setTypeFilter('ALL')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+              typeFilter === 'ALL'
+                ? 'bg-slate-900 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            All Experiments ({exercises.length})
+          </button>
+          <button
+            onClick={() => setTypeFilter('LAB')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+              typeFilter === 'LAB'
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FlaskConical className="w-3.5 h-3.5" />
+            Lab Exercises ({labCount})
+          </button>
+          <button
+            onClick={() => setTypeFilter('ESE')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+              typeFilter === 'ESE'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" />
+            ESE Practical Questions ({eseCount})
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <div className="flex items-center gap-1">
+            <span>Section:</span>
+            <select
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value)}
+              className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="ALL">All Sections</option>
+              <option value="A">Section A</option>
+              <option value="B">Section B</option>
+              <option value="C">Section C</option>
+            </select>
+          </div>
+          <div className="flex items-center gap-1">
+            <span>Batch:</span>
+            <select
+              value={batchFilter}
+              onChange={(e) => setBatchFilter(e.target.value)}
+              className="bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              <option value="ALL">All Batches</option>
+              <option value="A">Batch A</option>
+              <option value="B">Batch B</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Exercises List */}
@@ -537,6 +590,12 @@ public class MainActivity extends AppCompatActivity {
                           }`}
                         >
                           {ex.difficulty}
+                        </span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Sec: {ex.section || 'ALL'}
+                        </span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded uppercase bg-teal-50 text-teal-700 border border-teal-200">
+                          Batch: {ex.batch || 'ALL'}
                         </span>
                       </div>
                       <h3 className="text-base font-semibold text-slate-900">{ex.title}</h3>
@@ -756,6 +815,64 @@ public class MainActivity extends AppCompatActivity {
                     className="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Target Section</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={['ALL', 'A', 'B', 'C'].includes(section) ? section : 'OTHER'}
+                      onChange={(e) => {
+                        if (e.target.value !== 'OTHER') {
+                          setSection(e.target.value);
+                        }
+                      }}
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="ALL">ALL (All Sections)</option>
+                      <option value="A">Section A</option>
+                      <option value="B">Section B</option>
+                      <option value="C">Section C</option>
+                      <option value="OTHER">Custom...</option>
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={section}
+                      onChange={(e) => setSection(e.target.value.toUpperCase())}
+                      placeholder="Section"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-sm uppercase font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-700">Target Batch</label>
+                  <div className="flex gap-2">
+                    <select
+                      value={['ALL', 'A', 'B'].includes(batch) ? batch : 'OTHER'}
+                      onChange={(e) => {
+                        if (e.target.value !== 'OTHER') {
+                          setBatch(e.target.value);
+                        }
+                      }}
+                      className="bg-white border border-slate-300 rounded-lg px-2 py-2 text-sm text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="ALL">ALL (All Batches)</option>
+                      <option value="A">Batch A</option>
+                      <option value="B">Batch B</option>
+                      <option value="OTHER">Custom...</option>
+                    </select>
+                    <input
+                      type="text"
+                      required
+                      value={batch}
+                      onChange={(e) => setBatch(e.target.value.toUpperCase())}
+                      placeholder="Batch"
+                      className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-sm uppercase font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-700">Open Window (Start)</label>
                   <input

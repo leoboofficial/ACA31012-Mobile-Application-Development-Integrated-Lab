@@ -63,6 +63,8 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
     setHandlerEmail(teacher.email);
     setHandlerName(teacher.name);
     setHandlerDept(teacher.department || 'Department of Computer Applications');
+    setHandlerSection(teacher.section || 'ALL');
+    setHandlerBatch(teacher.batch || 'ALL');
     setFormFeedback(null);
     setTimeout(() => {
       document.getElementById('coordinator-handler-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -74,6 +76,8 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
     setHandlerEmail('');
     setHandlerName('');
     setHandlerDept('Department of Computer Applications');
+    setHandlerSection('ALL');
+    setHandlerBatch('ALL');
     setFormFeedback(null);
   };
 
@@ -84,6 +88,8 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
     const cleanEmail = handlerEmail.trim().toLowerCase();
     const cleanName = handlerName.trim();
     const cleanDept = handlerDept.trim();
+    const cleanSection = handlerSection.trim().toUpperCase() || 'ALL';
+    const cleanBatch = handlerBatch.trim().toUpperCase() || 'ALL';
 
     if (!cleanEmail || !cleanName || !cleanDept) {
       setFormFeedback({ type: 'error', text: 'Email, Name, and Department are all required.' });
@@ -93,7 +99,13 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
     setIsSavingHandler(true);
     try {
       const res = await onSaveFaculty(
-        { email: cleanEmail, name: cleanName, department: cleanDept },
+        {
+          email: cleanEmail,
+          name: cleanName,
+          department: cleanDept,
+          section: cleanSection,
+          batch: cleanBatch,
+        },
         editingOriginalEmail || undefined
       );
       if (res.success) {
@@ -109,6 +121,8 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
         setHandlerEmail('');
         setHandlerName('');
         setHandlerDept('Department of Computer Applications');
+        setHandlerSection('ALL');
+        setHandlerBatch('ALL');
       } else {
         setFormFeedback({ type: 'error', text: res.error || 'Could not save course handler to Google Sheet.' });
       }
@@ -367,7 +381,7 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
                   : 'Add New Course Handler'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                Saves Email, Name, and Department directly to the <code className="font-mono">Faculty</code> tab in the Google Sheet.
+                Saves Email, Name, Department, Section, and Batch directly to the <code className="font-mono">Faculty</code> tab in the Google Sheet.
               </p>
             </div>
           </div>
@@ -401,45 +415,106 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmitHandler} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+        <form onSubmit={handleSubmitHandler} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700">Email</label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="email"
-                required
-                value={handlerEmail}
-                onChange={(e) => setHandlerEmail(e.target.value)}
-                placeholder="teacher@hindustanuniv.ac.in"
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
-              />
-            </div>
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-slate-400" />
+              <span>Official Email</span>
+            </label>
+            <input
+              type="email"
+              required
+              value={handlerEmail}
+              onChange={(e) => setHandlerEmail(e.target.value)}
+              placeholder="teacher@hindustanuniv.ac.in"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500 font-mono"
+            />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700">Name</label>
+            <label className="text-xs font-bold text-slate-700">Teacher Full Name</label>
             <input
               type="text"
               required
               value={handlerName}
               onChange={(e) => setHandlerName(e.target.value)}
               placeholder="e.g. Dr. Sathish Kumar M"
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
             />
           </div>
 
           <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700">Department</label>
-            <div className="relative">
-              <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5 text-slate-400" />
+              <span>Department</span>
+            </label>
+            <input
+              type="text"
+              required
+              value={handlerDept}
+              onChange={(e) => setHandlerDept(e.target.value)}
+              placeholder="Department of Computer Applications"
+              className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-700">
+              Assigned Section <span className="text-[10px] font-normal text-slate-400">(A, B, C or ALL)</span>
+            </label>
+            <div className="flex gap-2">
+              <select
+                value={['ALL', 'A', 'B', 'C'].includes(handlerSection) ? handlerSection : 'OTHER'}
+                onChange={(e) => {
+                  if (e.target.value !== 'OTHER') {
+                    setHandlerSection(e.target.value);
+                  }
+                }}
+                className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-violet-500 shrink-0"
+              >
+                <option value="ALL">ALL</option>
+                <option value="A">Section A</option>
+                <option value="B">Section B</option>
+                <option value="C">Section C</option>
+                <option value="OTHER">Custom...</option>
+              </select>
               <input
                 type="text"
                 required
-                value={handlerDept}
-                onChange={(e) => setHandlerDept(e.target.value)}
-                placeholder="Department of Computer Applications"
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                value={handlerSection}
+                onChange={(e) => setHandlerSection(e.target.value.toUpperCase())}
+                placeholder="Section"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 uppercase font-mono font-bold focus:outline-none focus:ring-2 focus:ring-violet-500"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-bold text-slate-700">
+              Assigned Batch <span className="text-[10px] font-normal text-slate-400">(A, B or ALL)</span>
+            </label>
+            <div className="flex gap-2">
+              <select
+                value={['ALL', 'A', 'B'].includes(handlerBatch) ? handlerBatch : 'OTHER'}
+                onChange={(e) => {
+                  if (e.target.value !== 'OTHER') {
+                    setHandlerBatch(e.target.value);
+                  }
+                }}
+                className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-2.5 text-xs text-slate-900 font-bold focus:outline-none focus:ring-2 focus:ring-violet-500 shrink-0"
+              >
+                <option value="ALL">ALL</option>
+                <option value="A">Batch A</option>
+                <option value="B">Batch B</option>
+                <option value="OTHER">Custom...</option>
+              </select>
+              <input
+                type="text"
+                required
+                value={handlerBatch}
+                onChange={(e) => setHandlerBatch(e.target.value.toUpperCase())}
+                placeholder="Batch"
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 text-xs text-slate-900 uppercase font-mono font-bold focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
             </div>
           </div>
@@ -447,7 +522,7 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
           <button
             type="submit"
             disabled={isSavingHandler}
-            className={`py-2 px-4 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-1.5 shadow-xs transition disabled:opacity-50 ${
+            className={`py-2.5 px-5 rounded-xl text-xs font-bold text-white flex items-center justify-center gap-2 shadow-xs transition disabled:opacity-50 h-[38px] ${
               editingOriginalEmail
                 ? 'bg-amber-600 hover:bg-amber-700'
                 : 'bg-violet-600 hover:bg-violet-700'
@@ -502,13 +577,15 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
                 <th className="px-4 py-3">Email</th>
                 <th className="px-4 py-3">Name</th>
                 <th className="px-4 py-3">Department</th>
+                <th className="px-4 py-3">Section</th>
+                <th className="px-4 py-3">Batch</th>
                 <th className="px-4 py-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-medium">
               {filteredHandlers.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={6} className="px-4 py-12 text-center text-slate-400">
                     <Users className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                     {facultyList.length === 0
                       ? 'No course teachers added yet. Add a course handler above.'
@@ -529,6 +606,16 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
                       <td className="px-4 py-3 font-mono text-slate-900">{teacher.email}</td>
                       <td className="px-4 py-3 font-bold text-slate-900">{teacher.name}</td>
                       <td className="px-4 py-3 text-slate-600">{teacher.department}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-bold border border-indigo-200 text-[11px]">
+                          {teacher.section || 'ALL'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 font-bold border border-teal-200 text-[11px]">
+                          {teacher.batch || 'ALL'}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 text-right">
                         <button
                           onClick={() => handleStartEdit(teacher)}
