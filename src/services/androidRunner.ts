@@ -546,16 +546,18 @@ export class AndroidRunnerService {
                   .filter((f) => f.language === 'xml')
                   .every((f) => validateXmlStructure(f.content, f.name) === null);
 
+              const actualText = String(data.actualOutput || '');
               const isContainerEnvError =
                 Boolean(data.isError) &&
-                /(?:javac|java|kotlinc|kotlin):\s*command not found|not installed in container|not available in container/i.test(
+                (/(?:javac|java|kotlinc|kotlin):\s*command not found|not installed in container|not available in container|Usage:\s*javac\s*<options>|Command failed:\s*su\b|package\s+(?:android|androidx|com\.google\.android)\.[^;\s]+\s+does not exist/i.test(
                   logText
-                );
+                ) ||
+                  /Usage:\s*javac\s*<options>/i.test(actualText));
 
               if (isFalseXmlError || isContainerEnvError) {
                 console.warn(
                   `Docker endpoint ${rawUrl} reported container/parser issue (${
-                    isContainerEnvError ? 'missing compiler in container PATH' : 'stale XML parser'
+                    isContainerEnvError ? 'container runner mismatch' : 'stale XML parser'
                   }); falling back.`
                 );
                 continue;

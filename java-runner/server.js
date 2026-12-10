@@ -248,14 +248,14 @@ function extractXmlMeta(xmlFiles) {
   return { ids, widgets };
 }
 
-function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta) {
+function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta, extraRPackages = []) {
   const write = (relPath, content) => {
     const full = path.join(workDir, relPath);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, content, 'utf-8');
   };
 
-  // Generate R.java inside user package (plus default fallback)
+  // Generate R.java inside user package (plus any explicitly imported *.R packages)
   const idFields = Array.from(xmlMeta.ids.entries())
     .map(([k, v]) => `        public static final int ${k.replace(/[^A-Za-z0-9_]/g, '_')} = ${v};`)
     .join('\n');
@@ -268,11 +268,18 @@ function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta) {
     .map((n, idx) => `        public static final int ${n} = ${0x7f0a0001 + idx};`)
     .join('\n');
 
-  const pkgPrefix = pkgName ? `package ${pkgName};\n` : '';
-  const rRel = pkgName ? path.join(...pkgName.split('.'), 'R.java') : 'R.java';
-  write(
-    rRel,
-    `${pkgPrefix}
+  const rPackages = new Set();
+  rPackages.add(pkgName || '');
+  for (const ep of extraRPackages) {
+    if (ep) rPackages.add(ep);
+  }
+  const rTargets = Array.from(rPackages);
+  for (const rPkg of rTargets) {
+    const pkgPrefix = rPkg ? `package ${rPkg};\n` : '';
+    const rRel = rPkg ? path.join(...rPkg.split('.'), 'R.java') : 'R.java';
+    write(
+      rRel,
+      `${pkgPrefix}
 public final class R {
     public static final class id {
 ${idFields || '        public static final int fragment_container = 0x7f080001;'}
@@ -290,7 +297,8 @@ ${layoutFields}
     }
 }
 `
-  );
+    );
+  }
 
   // Android SDK Shim Classes
   write(
@@ -652,6 +660,7 @@ public class AlertDialog implements DialogInterface {
         public Builder setPositiveButton(CharSequence text, DialogInterface.OnClickListener l) { this.pos = String.valueOf(text); return this; }
         public Builder setNegativeButton(CharSequence text, DialogInterface.OnClickListener l) { this.neg = String.valueOf(text); return this; }
         public AlertDialog create() { return new AlertDialog(title, message, pos, neg); }
+        public AlertDialog show() { AlertDialog d = create(); d.show(); return d; }
     }
 }
 `
@@ -782,8 +791,11 @@ public class AndroidTestHarness {
 
 ${regLines}
 
-        // Launch MainActivity
-        ${mainClassFq} activity = new ${mainClassFq}();
+        // Launch MainActivity (uses reflection + setAccessible so package-private MainActivity also works)
+        Class<?> actCls = Class.forName("${mainClassFq}");
+        Constructor<?> actCtor = actCls.getDeclaredConstructor();
+        actCtor.setAccessible(true);
+        Activity activity = (Activity) actCtor.newInstance();
         Method onCreate = findMethod(activity.getClass(), "onCreate", Bundle.class);
         if (onCreate != null) {
             onCreate.setAccessible(true);
@@ -967,8 +979,16 @@ app.post('/execute', checkAuth, async (req, res) => {
           fs.writeFileSync(dest, cf.content, 'utf-8');
         }
 
+        const importedRPackages = [];
+        for (const cf of codeFiles) {
+          const rMatches = cf.content.matchAll(/^\s*import\s+([A-Za-z0-9_.]+)\.R\s*;?/gm);
+          for (const rm of rMatches) {
+            if (rm[1]) importedRPackages.push(rm[1]);
+          }
+        }
+
         const xmlMeta = extractXmlMeta(xmlFiles);
-        writeAndroidShim(workDir, detectedPkg, xmlFiles, xmlMeta);
+        writeAndroidShim(workDir, detectedPkg, xmlFiles, xmlMeta, importedRPackages);
         fs.writeFileSync(path.join(workDir, 'input.txt'), input || '', 'utf-8');
 
         try { execSync(`chown -R sandbox:sandbox ${workDir}`); } catch {}
@@ -988,17 +1008,34 @@ app.post('/execute', checkAuth, async (req, res) => {
           }));
         }
 
-        const compileCmd = hasKotlinFiles
-          ? `kotlinc $(find . -name '*.kt' -o -name '*.java') -d . && javac -cp . $(find . -name '*.java')`
-          : `javac $(find . -name '*.java')`;
+        const runScriptLines = [
+          '#!/bin/sh',
+          `export PATH="${SANDBOX_PATH}"`,
+          `cd "${workDir}" || exit 1`,
+        ];
 
-        const runCmd = hasKotlinFiles
-          ? `kotlin -cp . AndroidTestHarness < input.txt`
-          : `java AndroidTestHarness < input.txt`;
+        if (hasKotlinFiles) {
+          runScriptLines.push(
+            `kotlinc $(find . -name '*.kt' -o -name '*.java') -d . || exit 1`,
+            `find . -name '*.java' > _java_sources.txt`,
+            `javac -encoding UTF-8 -cp . @_java_sources.txt || exit 1`,
+            `timeout 5s kotlin -cp . AndroidTestHarness < input.txt`
+          );
+        } else {
+          runScriptLines.push(
+            `find . -name '*.java' > _java_sources.txt`,
+            `javac -encoding UTF-8 @_java_sources.txt || exit 1`,
+            `timeout 5s java AndroidTestHarness < input.txt`
+          );
+        }
 
-        const command = `su sandbox -c "export PATH='${SANDBOX_PATH}' && cd '${workDir}' && ${compileCmd} && timeout 5s ${runCmd}"`;
+        const runScriptPath = path.join(workDir, '_run.sh');
+        fs.writeFileSync(runScriptPath, runScriptLines.join('\n') + '\n', { mode: 0o755 });
+        try { execSync(`chown -R sandbox:sandbox ${workDir}`); } catch {}
 
-        exec(command, { timeout: 10000 }, (error, stdout, stderr) => {
+        const command = `su sandbox -c "sh '${runScriptPath}'"`;
+
+        exec(command, { cwd: workDir, timeout: 15000 }, (error, stdout, stderr) => {
           const actualOutput = (stdout || '').trim();
           const compileErr = (stderr || '').trim();
           try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
