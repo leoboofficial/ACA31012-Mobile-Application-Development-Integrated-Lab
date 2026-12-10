@@ -347,7 +347,14 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
 
   // Hydrate local drafts whenever exercises or student identity changes, and keep selectedEx valid
   useEffect(() => {
-    if (exercises.length === 0) return;
+    if (exercises.length === 0) {
+      if (selectedExRef.current) {
+        setSelectedEx(undefined);
+        setCode(DEFAULT_STARTER_CODE);
+        setActiveFileIndex(0);
+      }
+      return;
+    }
 
     const hydratedDrafts: Record<string, string> = { ...draftsByExRef.current };
     const hydratedTimes: Record<string, string> = { ...savedTimeByExRef.current };
@@ -392,6 +399,12 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
           storedForCur.code !== latestCodeRef.current
         ) {
           setCode(storedForCur.code);
+        } else if (!storedForCur && !hasUserEditedRef.current[fresh.id]) {
+          const freshStarter = getStarterCode(fresh);
+          if (latestCodeRef.current !== freshStarter) {
+            setCode(freshStarter);
+            setActiveFileIndex(0);
+          }
         }
       } else {
         const fallback = activeExercises[0] || exercises[0];

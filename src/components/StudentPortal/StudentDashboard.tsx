@@ -24,6 +24,7 @@ interface StudentDashboardProps {
   onSubmitCode: (submission: Submission, localViolations: Violation[]) => void;
   onSubmitLabRecord?: (record: StudentLabRecordSubmission) => void;
   settings: SystemSettings;
+  isLoadingFromSheet?: boolean;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
@@ -36,6 +37,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onSubmitCode,
   onSubmitLabRecord,
   settings,
+  isLoadingFromSheet = false,
 }) => {
   const [selectedExerciseId] = useState<string | null>(null);
   const [showRecordModal, setShowRecordModal] = useState(false);
@@ -244,13 +246,26 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
       {/* Main IDE Workspace (Same familiar IDE for both Lab & ESE) */}
       <div>
-        <StudentIDE
-          currentUser={currentUser}
-          exercises={visibleExercises}
-          onSubmitCode={onSubmitCode}
-          settings={settings}
-          preselectedExerciseId={selectedExerciseId}
-        />
+        {isLoadingFromSheet && visibleExercises.length === 0 ? (
+          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-xs space-y-2">
+            <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
+            <div className="text-sm font-bold text-slate-800">
+              Loading Scheduled Questions from Google Sheet...
+            </div>
+            <div className="text-xs text-slate-500">
+              Syncing active lab programs for Section {currentUser.section || 'ALL'} / Batch{' '}
+              {currentUser.batch || 'ALL'}
+            </div>
+          </div>
+        ) : (
+          <StudentIDE
+            currentUser={currentUser}
+            exercises={visibleExercises}
+            onSubmitCode={onSubmitCode}
+            settings={settings}
+            preselectedExerciseId={selectedExerciseId}
+          />
+        )}
       </div>
 
       {/* Official Lab Record Generator Modal (Only in regular Lab mode) */}

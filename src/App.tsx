@@ -1,12 +1,5 @@
 import React, { useState } from 'react';
 import {
-  INITIAL_EXERCISES,
-  INITIAL_FACULTY,
-  INITIAL_STUDENTS,
-  INITIAL_SUBMISSIONS,
-  INITIAL_VIOLATIONS,
-} from './data/mockData';
-import {
   AssessmentType,
   DEFAULT_RUBRIC_CONFIG,
   DynamicRubricConfig,
@@ -120,12 +113,12 @@ export default function App() {
     setCurrentUser(getStoredUser(tab));
   };
 
-  // Database Data States
-  const [exercises, setExercises] = useState<Exercise[]>(INITIAL_EXERCISES);
-  const [submissions, setSubmissions] = useState<Submission[]>(INITIAL_SUBMISSIONS);
-  const [violations, setViolations] = useState<Violation[]>(INITIAL_VIOLATIONS);
-  const [students, setStudents] = useState<StudentRecord[]>(INITIAL_STUDENTS);
-  const [faculty, setFaculty] = useState<FacultyRecord[]>(INITIAL_FACULTY);
+  // Database Data States (loaded strictly from Google Sheets; never pre-populated from hardcoded mock programs)
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [violations, setViolations] = useState<Violation[]>([]);
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [faculty, setFaculty] = useState<FacultyRecord[]>([]);
 
   const [evaluations, setEvaluations] = useState<StudentLabRecordSubmission[]>([]);
   const [loginAudit, setLoginAudit] = useState<LoginAuditRecord[]>([]);
@@ -159,6 +152,10 @@ export default function App() {
       useBuiltinRunner: false,
     };
   });
+
+  const [isInitialSheetSync, setIsInitialSheetSync] = useState<boolean>(() =>
+    Boolean(settings.googleSheetsUrl && settings.googleSheetsUrl.startsWith('http'))
+  );
 
   const syncAllFromSheets = React.useCallback(
     async (sheetUrl: string) => {
@@ -220,14 +217,19 @@ export default function App() {
     } catch (e) {}
 
     if (settings.googleSheetsUrl && settings.googleSheetsUrl.startsWith('http')) {
-      syncAllFromSheets(settings.googleSheetsUrl);
+      setIsInitialSheetSync(true);
+      syncAllFromSheets(settings.googleSheetsUrl).finally(() => {
+        setIsInitialSheetSync(false);
+      });
+    } else {
+      setIsInitialSheetSync(false);
     }
   }, [settings.googleSheetsUrl, syncAllFromSheets]);
 
-  // Also re-sync live Google Sheet state whenever Faculty opens or logs into the Faculty portal
+  // Also re-sync live Google Sheet state whenever Faculty or Student opens/logs into their portal
   React.useEffect(() => {
     if (
-      currentTab === 'faculty' &&
+      (currentTab === 'faculty' || currentTab === 'student') &&
       currentUser.verifiedViaSheet &&
       settings.googleSheetsUrl &&
       settings.googleSheetsUrl.startsWith('http')
@@ -867,6 +869,7 @@ export default function App() {
                 onSubmitCode={handleSubmitCode}
                 onSubmitLabRecord={handleSubmitLabRecord}
                 settings={settings}
+                isLoadingFromSheet={isInitialSheetSync}
               />
             )}
           </>

@@ -25,37 +25,44 @@ export class SheetService {
    */
   static async fetchActiveExercises(sheetUrl: string): Promise<Exercise[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
-    try {
-      const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getActiveExercises&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
-      if (response.ok) {
-        const data = await response.json();
-        if (Array.isArray(data)) {
-          return data.map((item: any, idx: number) => ({
-            id: item.id || `EX_${idx + 1}`,
-            title: item.title || `Exercise ${idx + 1}`,
-            description: item.description || '',
-            aim: item.aim ? String(item.aim) : undefined,
-            algorithm: item.algorithm ? String(item.algorithm) : undefined,
-            category: item.category || 'Android UI & Events',
-            difficulty: (item.difficulty as 'Easy' | 'Medium' | 'Hard') || 'Easy',
-            section: item.section ? String(item.section) : 'ALL',
-            batch: item.batch ? String(item.batch) : 'ALL',
-            openTime: item.openTime || new Date(Date.now() - 3600000).toISOString(),
-            closeTime: item.closeTime || new Date(Date.now() + 3600000 * 24 * 30).toISOString(),
-            publicInput: item.publicInput !== undefined ? String(item.publicInput) : '',
-            publicOutput: item.publicOutput !== undefined ? String(item.publicOutput) : '',
-            privateInput: item.privateInput !== undefined ? String(item.privateInput) : '',
-            privateOutput: item.privateOutput !== undefined ? String(item.privateOutput) : '',
-            starterCode: item.starterCode || item.starter_code || item.starter || '',
-            assessmentType: (String(item.assessmentType || 'LAB').trim().toUpperCase() === 'ESE'
-              ? 'ESE'
-              : 'LAB') as AssessmentType,
-          }));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getActiveExercises&t=${Date.now()}`;
+        const response = await fetch(url, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          if (Array.isArray(data)) {
+            return data.map((item: any, idx: number) => ({
+              id: item.id || `EX_${idx + 1}`,
+              title: item.title || `Exercise ${idx + 1}`,
+              description: item.description || '',
+              aim: item.aim ? String(item.aim) : undefined,
+              algorithm: item.algorithm ? String(item.algorithm) : undefined,
+              category: item.category || 'Android UI & Events',
+              difficulty: (item.difficulty as 'Easy' | 'Medium' | 'Hard') || 'Easy',
+              section: item.section ? String(item.section) : 'ALL',
+              batch: item.batch ? String(item.batch) : 'ALL',
+              openTime: item.openTime || new Date(Date.now() - 3600000).toISOString(),
+              closeTime: item.closeTime || new Date(Date.now() + 3600000 * 24 * 30).toISOString(),
+              publicInput: item.publicInput !== undefined ? String(item.publicInput) : '',
+              publicOutput: item.publicOutput !== undefined ? String(item.publicOutput) : '',
+              privateInput: item.privateInput !== undefined ? String(item.privateInput) : '',
+              privateOutput: item.privateOutput !== undefined ? String(item.privateOutput) : '',
+              starterCode: item.starterCode || item.starter_code || item.starter || '',
+              assessmentType: (String(item.assessmentType || 'LAB').trim().toUpperCase() === 'ESE'
+                ? 'ESE'
+                : 'LAB') as AssessmentType,
+            }));
+          }
+        }
+      } catch (err) {
+        if (attempt === 2) {
+          console.warn('Failed to fetch active exercises from Google Sheets:', err);
         }
       }
-    } catch (err) {
-      console.warn('Failed to fetch active exercises from Google Sheets:', err);
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
     }
     return null;
   }
