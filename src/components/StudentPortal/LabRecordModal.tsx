@@ -21,8 +21,16 @@ import {
   ImagePlus,
   Loader2,
   Download,
+  Camera,
+  Smartphone,
 } from 'lucide-react';
 import { parseAndroidFiles } from '../../utils/androidProject';
+import { EmulatorOutputSnapshot } from './EmulatorOutputSnapshot';
+import {
+  loadSavedEmulatorScreenshots,
+  removeEmulatorScreenshot,
+  saveEmulatorScreenshot,
+} from '../../utils/emulatorScreenshots';
 
 interface LabRecordModalProps {
   isOpen: boolean;
@@ -85,6 +93,10 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
   const [submitSuccessMsg, setSubmitSuccessMsg] = useState<string | null>(null);
   const [submitErrorMsg, setSubmitErrorMsg] = useState<string | null>(null);
   const [showOnlyCompleted, setShowOnlyCompleted] = useState(true);
+  const [includeScreenshots, setIncludeScreenshots] = useState(true);
+  const [customScreenshots, setCustomScreenshots] = useState<Record<string, string>>(() =>
+    loadSavedEmulatorScreenshots()
+  );
 
   const activeRubrics = evaluation?.rubrics || evaluation?.rubric;
   const isApproved = Boolean(
@@ -109,6 +121,7 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
       setStudentName(currentUser.name || '');
       setRegNo(currentUser.regNo || '');
       setSubmitErrorMsg(null);
+      setCustomScreenshots(loadSavedEmulatorScreenshots());
       if (isApproved) {
         setActiveSection('download');
       } else if (isPending) {
@@ -146,6 +159,26 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
     try {
       localStorage.removeItem(HITS_LOGO_STORAGE_KEY);
     } catch {}
+  };
+
+  const handleScreenshotUpload = (
+    exerciseId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) {
+        setCustomScreenshots(saveEmulatorScreenshot(exerciseId, result));
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleResetScreenshot = (exerciseId: string) => {
+    setCustomScreenshots(removeEmulatorScreenshot(exerciseId));
   };
 
   const getDefaultProcedure = (title: string, defaultAlgorithm?: string) => {
@@ -306,6 +339,19 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
 
     const outputResult = formatOutputResult();
 
+    const resolveActualOutputText = (): string => {
+      if (!bestSub) return ex.publicOutput || '';
+      const rawLog = (bestSub.publicLog || '').trim();
+      const isPublicPassed =
+        bestSub.publicPassed || /^PASSED(\s*\(.*\))?$/i.test(rawLog);
+      if (isPublicPassed) return ex.publicOutput || '';
+      if (rawLog.includes('Got:\n')) {
+        return rawLog.split('Got:\n')[1]?.trim() || '';
+      }
+      return ex.publicOutput || rawLog;
+    };
+    const actualOutputText = resolveActualOutputText();
+
     return {
       index: index + 1,
       id: ex.id,
@@ -320,6 +366,7 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
       code: sourceCode,
       publicInput: ex.publicInput,
       publicOutput: ex.publicOutput,
+      actualOutputText,
       outputResult,
       procedure: getProcedureForExercise(ex.id, ex.title, ex.algorithm),
     };
@@ -362,13 +409,27 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
 
           <div className="flex items-center gap-2">
             {isFacultyPreview && (
-              <button
-                onClick={handlePrint}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-xs transition"
-              >
-                <Printer className="w-4 h-4" />
-                <span>Print / Save as PDF</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setIncludeScreenshots(!includeScreenshots)}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    includeScreenshots
+                      ? 'bg-indigo-50 border-indigo-300 text-indigo-800 hover:bg-indigo-100'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{includeScreenshots ? 'Emulator Screenshots: ON' : 'Emulator Screenshots: OFF'}</span>
+                </button>
+                <button
+                  onClick={handlePrint}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-xs transition"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Print / Save as PDF</span>
+                </button>
+              </>
             )}
 
             <button
@@ -563,6 +624,20 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                       : `Showing All Scheduled (${allExerciseRecords.length})`}
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => setIncludeScreenshots(!includeScreenshots)}
+                  className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    includeScreenshots
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title="Include Android Emulator output screenshots in generated PDF"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>{includeScreenshots ? 'Emulator Screenshots: ON' : 'Emulator Screenshots: OFF'}</span>
+                </button>
 
                 <button
                   type="button"
@@ -1401,13 +1476,57 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Output */}
-                    <div className="space-y-1 pt-1">
+                    {/* Output & Emulator Screenshot */}
+                    <div className="space-y-1.5 pt-1">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900 print:text-black">
-                        Output:
+                        Output{includeScreenshots ? ' & Emulator Screenshot' : ''}:
                       </h4>
-                      <div className="bg-slate-50 border border-slate-400 rounded-lg p-2.5 font-mono text-[11px] leading-relaxed print:bg-white print:border-black print:text-black">
-                        <pre className="whitespace-pre-wrap">{item.outputResult}</pre>
+                      <div
+                        className={
+                          includeScreenshots
+                            ? 'grid grid-cols-1 sm:grid-cols-[1fr_195px] print:grid-cols-[1fr_180px] gap-3 items-start'
+                            : ''
+                        }
+                      >
+                        <div className="bg-slate-50 border border-slate-400 rounded-lg p-2.5 font-mono text-[11px] leading-relaxed print:bg-white print:border-black print:text-black">
+                          <pre className="whitespace-pre-wrap">{item.outputResult}</pre>
+                        </div>
+
+                        {includeScreenshots && (
+                          <div className="flex flex-col items-center gap-1.5">
+                            <EmulatorOutputSnapshot
+                              title={item.title}
+                              code={item.code}
+                              publicInput={item.publicInput}
+                              actualOutput={item.actualOutputText}
+                              customScreenshotUrl={customScreenshots[item.id]}
+                            />
+                            {!isFacultyPreview && (
+                              <div className="flex items-center gap-1.5 print:hidden">
+                                <label className="cursor-pointer px-2 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-[10px] font-semibold text-indigo-700 border border-slate-300 flex items-center gap-1 transition">
+                                  <Camera className="w-2.5 h-2.5" />
+                                  <span>{customScreenshots[item.id] ? 'Replace PNG' : 'Upload PNG'}</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => handleScreenshotUpload(item.id, e)}
+                                    className="hidden"
+                                  />
+                                </label>
+                                {customScreenshots[item.id] && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResetScreenshot(item.id)}
+                                    className="px-2 py-0.5 rounded bg-white hover:bg-rose-50 text-[10px] font-semibold text-rose-600 border border-rose-200 transition"
+                                    title="Revert to auto-generated emulator preview"
+                                  >
+                                    Auto
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 

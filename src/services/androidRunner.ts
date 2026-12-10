@@ -538,15 +538,26 @@ export class AndroidRunnerService {
 
             if (resp.ok) {
               const data = await resp.json();
+              const logText = String(data.log || '');
               const isFalseXmlError =
                 Boolean(data.isError) &&
-                String(data.log || '').includes('XML Resource Error:') &&
+                logText.includes('XML Resource Error:') &&
                 files
                   .filter((f) => f.language === 'xml')
                   .every((f) => validateXmlStructure(f.content, f.name) === null);
 
-              if (isFalseXmlError) {
-                console.warn(`Docker endpoint ${rawUrl} reported stale XML error on valid XML; falling back.`);
+              const isContainerEnvError =
+                Boolean(data.isError) &&
+                /(?:javac|java|kotlinc|kotlin):\s*command not found|not installed in container|not available in container/i.test(
+                  logText
+                );
+
+              if (isFalseXmlError || isContainerEnvError) {
+                console.warn(
+                  `Docker endpoint ${rawUrl} reported container/parser issue (${
+                    isContainerEnvError ? 'missing compiler in container PATH' : 'stale XML parser'
+                  }); falling back.`
+                );
                 continue;
               }
 

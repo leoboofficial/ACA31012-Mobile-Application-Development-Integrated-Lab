@@ -6,6 +6,8 @@ import { ExecutionResult } from '../types';
  * Also supports calling an external Docker / Render Java Runner container via REST API.
  */
 export class JavaRunnerService {
+  private static dockerCallCount = 0;
+
   /**
    * Run Java code against specified standard input and expected output
    */
@@ -21,75 +23,90 @@ export class JavaRunnerService {
   ): Promise<ExecutionResult> {
     const startTime = performance.now();
 
-    // 1. Try remote Docker / Render service if provided and not explicitly forced built-in
+    // 1. Try remote Docker / Render service(s) if provided and not explicitly forced built-in
     if (
       options?.remoteUrl &&
       !options?.forceBuiltin &&
-      options.remoteUrl.startsWith('http') &&
+      options.remoteUrl.includes('http') &&
       !options.remoteUrl.includes('YOUR-RENDER-APP-NAME')
     ) {
-      const cleanUrl = options.remoteUrl.trim().replace(/\/+$/, '');
-      const endpoint = cleanUrl.endsWith('/execute') ? cleanUrl : `${cleanUrl}/execute`;
-      const maxAttempts = 2;
+      const endpointsList = options.remoteUrl
+        .split(/[,;\n]+/)
+        .map((u) => u.trim().replace(/\/+$/, ''))
+        .filter((u) => u.startsWith('http') && !u.includes('YOUR-RENDER-APP-NAME'));
 
-      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-          const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': options.apiSecret || 'MY_SECURE_LAB_KEY_123',
-            },
-            body: JSON.stringify({
-              code,
-              input: input || '',
-              expectedOutput: expectedOutput || '',
-            }),
-          });
+      if (endpointsList.length > 0) {
+        const startIndex = (JavaRunnerService.dockerCallCount++) % endpointsList.length;
+        const orderedList = [
+          ...endpointsList.slice(startIndex),
+          ...endpointsList.slice(0, startIndex),
+        ];
 
-          if (response.ok) {
-            const data = await response.json();
-            const executionTime = Math.round(performance.now() - startTime);
-            const rawLog = data.log || (data.passed ? 'PASSED' : 'FAILED');
-            const actualOutput =
-              typeof data.actualOutput === 'string'
-                ? data.actualOutput
-                : data.log?.includes('Got:\n')
-                ? data.log.split('Got:\n')[1]
-                : '';
-            const isError =
-              typeof data.isError === 'boolean'
-                ? data.isError
-                : typeof rawLog === 'string' &&
-                  /^(compilation|runtime)\s*(\/\s*runtime|\/\s*execution)?\s*error|^execution\s*timed\s*out/i.test(
-                    rawLog.trim()
-                  );
-            const isTimeout = Boolean(
-              data.isTimeout ||
-                (typeof rawLog === 'string' && /timed\s*out/i.test(rawLog))
-            );
-            return {
-              passed: Boolean(data.passed),
-              isError,
-              isTimeout,
-              log: rawLog,
-              actualOutput,
-              expectedOutput: expectedOutput.trim(),
-              executionTimeMs: executionTime,
-            };
-          }
+        for (const cleanUrl of orderedList) {
+          const endpoint = cleanUrl.endsWith('/execute') ? cleanUrl : `${cleanUrl}/execute`;
+          try {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 12000);
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': options.apiSecret || 'MY_SECURE_LAB_KEY_123',
+              },
+              body: JSON.stringify({
+                code,
+                input: input || '',
+                expectedOutput: expectedOutput || '',
+              }),
+              signal: controller.signal,
+            });
+            clearTimeout(timeoutId);
 
-          if (attempt < maxAttempts && [502, 503, 504].includes(response.status)) {
-            await new Promise((r) => setTimeout(r, 1500));
-            continue;
+            if (response.ok) {
+              const data = await response.json();
+              const executionTime = Math.round(performance.now() - startTime);
+              const rawLog = String(data.log || (data.passed ? 'PASSED' : 'FAILED'));
+
+              if (
+                Boolean(data.isError) &&
+                /(?:javac|java|kotlinc|kotlin):\s*command not found|not installed in container|not available in container/i.test(
+                  rawLog
+                )
+              ) {
+                console.warn(`Remote runner ${cleanUrl} missing compiler in PATH; falling back.`);
+                continue;
+              }
+
+              const actualOutput =
+                typeof data.actualOutput === 'string'
+                  ? data.actualOutput
+                  : data.log?.includes('Got:\n')
+                  ? data.log.split('Got:\n')[1]
+                  : '';
+              const isError =
+                typeof data.isError === 'boolean'
+                  ? data.isError
+                  : typeof rawLog === 'string' &&
+                    /^(compilation|runtime)\s*(\/\s*runtime|\/\s*execution)?\s*error|^execution\s*timed\s*out/i.test(
+                      rawLog.trim()
+                    );
+              const isTimeout = Boolean(
+                data.isTimeout ||
+                  (typeof rawLog === 'string' && /timed\s*out/i.test(rawLog))
+              );
+              return {
+                passed: Boolean(data.passed),
+                isError,
+                isTimeout,
+                log: rawLog,
+                actualOutput,
+                expectedOutput: expectedOutput.trim(),
+                executionTimeMs: executionTime,
+              };
+            }
+          } catch (err) {
+            console.warn(`Remote runner ${cleanUrl} failed or was blocked, trying next/built-in:`, err);
           }
-          break;
-        } catch (err) {
-          if (attempt < maxAttempts) {
-            await new Promise((r) => setTimeout(r, 1000));
-            continue;
-          }
-          console.warn('Remote runner failed or was blocked by CORS, falling back to built-in engine:', err);
         }
       }
     }

@@ -39,15 +39,28 @@ class SimpleQueue {
 const executionQueue = new SimpleQueue(1);
 const API_SECRET = process.env.API_SECRET || 'MY_SECURE_LAB_KEY_123';
 
+const JAVA_HOME_BIN = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin') : '';
+const SANDBOX_PATH = [
+  JAVA_HOME_BIN,
+  '/opt/java/openjdk/bin',
+  '/opt/kotlinc/bin',
+  '/usr/local/bin',
+  '/usr/bin',
+  '/bin',
+]
+  .filter(Boolean)
+  .join(':');
+
 function checkCommand(cmd) {
   try {
-    execSync(`command -v ${cmd}`, { stdio: 'ignore' });
+    execSync(`PATH="${SANDBOX_PATH}:$PATH" command -v ${cmd}`, { stdio: 'ignore' });
     return true;
   } catch {
     return false;
   }
 }
 
+const HAS_JAVAC = checkCommand('javac');
 const HAS_KOTLIN = checkCommand('kotlinc');
 const HAS_XMLLINT = checkCommand('xmllint');
 
@@ -57,6 +70,7 @@ app.get('/', (req, res) => {
     service: 'MobileLabPro Android Execution Runner',
     course: 'ACA31012 Mobile Application Development',
     jdk: 'Eclipse Temurin OpenJDK 17',
+    javacEnabled: HAS_JAVAC,
     kotlinEnabled: HAS_KOTLIN,
     xmlValidatorEnabled: HAS_XMLLINT,
     androidHarness: true,
@@ -889,7 +903,14 @@ app.post('/execute', checkAuth, async (req, res) => {
 
           try { execSync(`chown -R sandbox:sandbox ${workDir}`); } catch {}
 
-          const command = `su - sandbox -c "cd ${workDir} && javac ${className}.java && timeout 5s java ${className} < input.txt"`;
+          if (!HAS_JAVAC) {
+            try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+            return resolve(res.status(501).json({
+              error: 'javac compiler not available in container PATH; use built-in engine.',
+            }));
+          }
+
+          const command = `su sandbox -c "export PATH='${SANDBOX_PATH}' && cd '${workDir}' && javac ${className}.java && timeout 5s java ${className} < input.txt"`;
           exec(command, { timeout: 8000 }, (error, stdout, stderr) => {
             const actualOutput = (stdout || '').trim();
             const compileErr = (stderr || '').trim();
@@ -960,6 +981,13 @@ app.post('/execute', checkAuth, async (req, res) => {
           }));
         }
 
+        if (!HAS_JAVAC) {
+          try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+          return resolve(res.status(501).json({
+            error: 'javac compiler not available in container PATH; use built-in emulator engine.',
+          }));
+        }
+
         const compileCmd = hasKotlinFiles
           ? `kotlinc $(find . -name '*.kt' -o -name '*.java') -d . && javac -cp . $(find . -name '*.java')`
           : `javac $(find . -name '*.java')`;
@@ -968,7 +996,7 @@ app.post('/execute', checkAuth, async (req, res) => {
           ? `kotlin -cp . AndroidTestHarness < input.txt`
           : `java AndroidTestHarness < input.txt`;
 
-        const command = `su - sandbox -c "cd ${workDir} && ${compileCmd} && timeout 5s ${runCmd}"`;
+        const command = `su sandbox -c "export PATH='${SANDBOX_PATH}' && cd '${workDir}' && ${compileCmd} && timeout 5s ${runCmd}"`;
 
         exec(command, { timeout: 10000 }, (error, stdout, stderr) => {
           const actualOutput = (stdout || '').trim();

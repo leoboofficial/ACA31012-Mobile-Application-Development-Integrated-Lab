@@ -9,6 +9,11 @@ RUN apt-get update && apt-get install -y curl unzip libxml2-utils && \
     apt-get install -y nodejs && \
     rm -rf /var/lib/apt/lists/*
 
+# Ensure JDK tools (java, javac, jar) are always on standard PATH even under su/non-login shells
+RUN ln -sf /opt/java/openjdk/bin/java /usr/local/bin/java && \
+    ln -sf /opt/java/openjdk/bin/javac /usr/local/bin/javac && \
+    ln -sf /opt/java/openjdk/bin/jar /usr/local/bin/jar
+
 # Install Kotlin Compiler (kotlinc) for Android Kotlin Activities & Fragments
 ARG KOTLIN_VERSION=2.0.21
 RUN curl -fsSL "https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN_VERSION}/kotlin-compiler-${KOTLIN_VERSION}.zip" -o /tmp/kotlin.zip && \

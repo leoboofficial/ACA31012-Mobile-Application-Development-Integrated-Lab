@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   Battery,
   Calendar,
+  Camera,
   ChevronLeft,
   Circle,
+  Download,
   MoreVertical,
   RotateCcw,
   RotateCw,
@@ -23,6 +25,10 @@ import {
   validateXmlStructure,
 } from '../../utils/androidProject';
 import { AndroidRunnerService } from '../../services/androidRunner';
+import {
+  renderEmulatorToPngDataUrl,
+  saveEmulatorScreenshot,
+} from '../../utils/emulatorScreenshots';
 
 interface AndroidEmulatorProps {
   code: string;
@@ -475,7 +481,84 @@ export const AndroidEmulator: React.FC<AndroidEmulatorProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {exerciseId && (
+            <button
+              type="button"
+              onClick={() => {
+                const png = renderEmulatorToPngDataUrl({
+                  toolbarTitle,
+                  screenMode,
+                  appKind,
+                  widgets,
+                  outputTextViewId,
+                  numInputs,
+                  checkedWidgets,
+                  selectedRadio,
+                  resultText,
+                  toastMsg,
+                  showExitDialog,
+                  dialogTitle,
+                  dialogMessage,
+                  dialogPos,
+                  dialogNeg,
+                  ex8Page,
+                  personName,
+                  personGender,
+                  personDob,
+                  username,
+                  password,
+                });
+                if (png) {
+                  saveEmulatorScreenshot(exerciseId, png);
+                  showToast('Screenshot attached to Lab Record');
+                }
+              }}
+              className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-600/35 flex items-center gap-1 transition"
+              title="Capture current emulator output and attach to Official Lab Record"
+            >
+              <Camera className="w-3 h-3" />
+              <span>Attach Shot</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              const png = renderEmulatorToPngDataUrl({
+                toolbarTitle,
+                screenMode,
+                appKind,
+                widgets,
+                outputTextViewId,
+                numInputs,
+                checkedWidgets,
+                selectedRadio,
+                resultText,
+                toastMsg,
+                showExitDialog,
+                dialogTitle,
+                dialogMessage,
+                dialogPos,
+                dialogNeg,
+                ex8Page,
+                personName,
+                personGender,
+                personDob,
+                username,
+                password,
+              });
+              if (!png) return;
+              const a = document.createElement('a');
+              a.href = png;
+              a.download = `${(exerciseTitle || 'emulator_output').replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.png`;
+              a.click();
+              showToast('PNG Screenshot saved');
+            }}
+            className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 flex items-center gap-1 transition"
+            title="Download emulator screenshot as PNG"
+          >
+            <Download className="w-3 h-3" />
+          </button>
           <button
             type="button"
             onClick={() => setOrientation((o) => (o === 'portrait' ? 'landscape' : 'portrait'))}
