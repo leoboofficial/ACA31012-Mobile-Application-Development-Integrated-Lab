@@ -445,7 +445,9 @@ function loginUserManual(email, regNo, personalEmail, deviceId, portalRole) {
           role: 'FACULTY',
           email: cleanEmail,
           name: facultyData[i][1] || cleanEmail,
-          department: facultyData[i][2] || 'Department of Computer Applications'
+          department: facultyData[i][2] || 'Department of Computer Applications',
+          section: facultyData[i][3] ? String(facultyData[i][3]).trim().toUpperCase() : 'ALL',
+          batch: facultyData[i][4] ? String(facultyData[i][4]).trim().toUpperCase() : 'ALL'
         };
       }
     }
@@ -486,6 +488,8 @@ function loginUserManual(email, regNo, personalEmail, deviceId, portalRole) {
     if (sEmail && sReg && sEmail === cleanEmail && sReg === cleanReg) {
       const stuName = studentData[i][2] || cleanEmail;
       const stuDept = studentData[i][3] || 'Department of Computer Applications';
+      const stuSection = studentData[i][4] ? String(studentData[i][4]).trim().toUpperCase() : 'A';
+      const stuBatch = studentData[i][5] ? String(studentData[i][5]).trim().toUpperCase() : 'A';
 
       // Check if same Personal Mail ID or Device ID was already used for ANOTHER student!
       const proxyCheck = detectMultiStudentProxy(sReg, cleanPersonalMail, cleanDeviceId);
@@ -522,7 +526,9 @@ function loginUserManual(email, regNo, personalEmail, deviceId, portalRole) {
         multiStudentAlert: proxyCheck.isFlagged ? proxyCheck.message : '',
         regNo: sReg,
         name: stuName,
-        department: stuDept
+        department: stuDept,
+        section: stuSection,
+        batch: stuBatch
       };
     }
   }

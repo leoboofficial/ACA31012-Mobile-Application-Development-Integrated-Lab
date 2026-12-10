@@ -143,6 +143,8 @@ export class SheetService {
             name: data.name,
             regNo: data.regNo,
             department: data.department,
+            section: data.section || (data.role === 'FACULTY' ? 'ALL' : 'A'),
+            batch: data.batch || (data.role === 'FACULTY' ? 'ALL' : 'A'),
             verifiedViaSheet: true,
           },
         };

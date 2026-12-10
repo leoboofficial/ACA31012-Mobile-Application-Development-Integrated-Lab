@@ -109,17 +109,96 @@ function normalizeId(rawId: string): string {
   return rawId.replace(/^@\+?id\//, '').trim();
 }
 
+interface ParsedXmlTag {
+  tagName: string;
+  attrs: string;
+  isClosing: boolean;
+  isSelfClosing: boolean;
+}
+
+function scanXmlTags(cleaned: string): { tags: ParsedXmlTag[]; error: string | null } {
+  const tags: ParsedXmlTag[] = [];
+  let i = 0;
+
+  while (i < cleaned.length) {
+    const openIdx = cleaned.indexOf('<', i);
+    if (openIdx === -1) break;
+
+    let j = openIdx + 1;
+    let quote: '"' | "'" | null = null;
+    let foundClose = false;
+
+    while (j < cleaned.length) {
+      const ch = cleaned[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else {
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          foundClose = true;
+          break;
+        }
+      }
+      j++;
+    }
+
+    if (!foundClose) {
+      return { tags, error: 'Unclosed XML tag (missing ">").' };
+    }
+
+    const inside = cleaned.slice(openIdx + 1, j).trim();
+    i = j + 1;
+
+    if (!inside || inside.startsWith('!') || inside.startsWith('?')) {
+      continue;
+    }
+
+    if (inside.startsWith('/')) {
+      const tagName = inside.slice(1).trim();
+      tags.push({
+        tagName,
+        attrs: '',
+        isClosing: true,
+        isSelfClosing: false,
+      });
+    } else {
+      const isSelfClosing = inside.endsWith('/');
+      const body = (isSelfClosing ? inside.slice(0, -1) : inside).trim();
+      const firstWs = body.search(/\s/);
+      const tagName = firstWs === -1 ? body : body.slice(0, firstWs);
+      const attrs = firstWs === -1 ? '' : body.slice(firstWs + 1).trim();
+
+      tags.push({
+        tagName,
+        attrs,
+        isClosing: false,
+        isSelfClosing,
+      });
+    }
+  }
+
+  return { tags, error: null };
+}
+
+function cleanXml(xml: string): string {
+  return xml
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?[\s\S]*?\?>/g, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+    .trim();
+}
+
 export function extractXmlWidgets(xml: string): XmlWidget[] {
   if (!xml || !xml.trim()) return [];
+  const cleaned = cleanXml(xml);
+  const { tags } = scanXmlTags(cleaned);
   const widgets: XmlWidget[] = [];
-  const tagRegex = /<([A-Za-z0-9_.]+)\s+([^>]*?)\/?>/g;
-  let match: RegExpExecArray | null;
 
-  while ((match = tagRegex.exec(xml)) !== null) {
-    const fullTag = match[1];
-    const attrs = match[2];
-    if (fullTag.startsWith('?')) continue;
-
+  for (const tag of tags) {
+    if (tag.isClosing || !tag.tagName) continue;
+    const fullTag = tag.tagName;
+    const attrs = tag.attrs;
     const shortTag = fullTag.includes('.') ? fullTag.split('.').pop() || fullTag : fullTag;
     const id = normalizeId(getAttr(attrs, 'android:id'));
     const text = getAttr(attrs, 'android:text') || getAttr(attrs, 'app:title');
@@ -152,14 +231,14 @@ export function extractXmlWidgets(xml: string): XmlWidget[] {
 
 export function extractMenuItems(xml: string): XmlMenuItem[] {
   if (!xml || !xml.trim()) return [];
+  const cleaned = cleanXml(xml);
+  const { tags } = scanXmlTags(cleaned);
   const items: XmlMenuItem[] = [];
-  const itemRegex = /<item\s+([^>]*?)\/?>/g;
-  let match: RegExpExecArray | null;
 
-  while ((match = itemRegex.exec(xml)) !== null) {
-    const attrs = match[1];
-    const id = normalizeId(getAttr(attrs, 'android:id'));
-    const title = getAttr(attrs, 'android:title');
+  for (const tag of tags) {
+    if (tag.isClosing || tag.tagName !== 'item') continue;
+    const id = normalizeId(getAttr(tag.attrs, 'android:id'));
+    const title = getAttr(tag.attrs, 'android:title');
     if (id || title) {
       items.push({ id, title: title || id });
     }
@@ -168,38 +247,35 @@ export function extractMenuItems(xml: string): XmlMenuItem[] {
 }
 
 export function validateXmlStructure(xml: string, fileName: string): string | null {
-  const cleaned = xml
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<\?[\s\S]*?\?>/g, '')
-    .trim();
+  const cleaned = cleanXml(xml);
 
   if (!cleaned) {
     return `${fileName}: XML layout file is empty.`;
   }
 
-  const tagRegex = /<\/?([A-Za-z0-9_.:-]+)(?:\s+[^>]*)?(\/?)>/g;
+  const { tags, error } = scanXmlTags(cleaned);
+  if (error) {
+    return `${fileName}: ${error}`;
+  }
+
   const stack: string[] = [];
-  let match: RegExpExecArray | null;
-
-  while ((match = tagRegex.exec(cleaned)) !== null) {
-    const raw = match[0];
-    const tagName = match[1];
-    const isSelfClosing = match[2] === '/';
-    const isClosing = raw.startsWith('</');
-
-    if (isSelfClosing) {
+  for (const tag of tags) {
+    if (tag.isSelfClosing) {
       continue;
     }
-    if (isClosing) {
+    if (tag.isClosing) {
       const top = stack.pop();
       if (!top) {
-        return `${fileName}: Unexpected closing tag </${tagName}>.`;
+        return `${fileName}: Unexpected closing tag </${tag.tagName}>.`;
       }
-      if (top !== tagName) {
-        return `${fileName}: Mismatched closing tag </${tagName}> (expected </${top}>).`;
+      if (top !== tag.tagName) {
+        return `${fileName}: Mismatched closing tag </${tag.tagName}> (expected </${top}>).`;
       }
     } else {
-      stack.push(tagName);
+      if (!tag.tagName || !/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(tag.tagName)) {
+        return `${fileName}: Invalid XML tag <${tag.tagName}>.`;
+      }
+      stack.push(tag.tagName);
     }
   }
 
