@@ -99,25 +99,97 @@ function parseProjectFiles(rawCode) {
   return files;
 }
 
-function validateXmlTags(xml, fileName) {
-  const cleaned = xml.replace(/<!--[\s\S]*?-->/g, '').replace(/<\?[\s\S]*?\?>/g, '').trim();
-  if (!cleaned) return `${fileName}: XML file is empty.`;
-  // Match tags while ignoring inside quotes or attributes
-  const tagRegex = /<\/?([A-Za-z0-9_.:-]+)(?:\s+(?:[^>"\']|"[^"]*"|\'[^\']*\')*)?(\/?)>/g;
-  const stack = [];
-  let match;
-  while ((match = tagRegex.exec(cleaned)) !== null) {
-    const raw = match[0];
-    const tagName = match[1];
-    const isSelfClosing = match[2] === '/';
-    const isClosing = raw.startsWith('</');
-    if (isSelfClosing) continue;
-    if (isClosing) {
-      const top = stack.pop();
-      if (!top) return `${fileName}: Unexpected closing tag </${tagName}>.`;
-      if (top !== tagName) return `${fileName}: Mismatched closing tag </${tagName}> (expected </${top}>).`;
+function cleanXml(xml) {
+  return String(xml || '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<\?[\s\S]*?\?>/g, '')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+    .trim();
+}
+
+function scanXmlTags(cleaned) {
+  const tags = [];
+  let i = 0;
+
+  while (i < cleaned.length) {
+    const openIdx = cleaned.indexOf('<', i);
+    if (openIdx === -1) break;
+
+    let j = openIdx + 1;
+    let quote = null;
+    let foundClose = false;
+
+    while (j < cleaned.length) {
+      const ch = cleaned[j];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else {
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          foundClose = true;
+          break;
+        }
+      }
+      j++;
+    }
+
+    if (!foundClose) {
+      return { tags, error: 'Unclosed XML tag (missing ">").' };
+    }
+
+    const inside = cleaned.slice(openIdx + 1, j).trim();
+    i = j + 1;
+
+    if (!inside || inside.startsWith('!') || inside.startsWith('?')) {
+      continue;
+    }
+
+    if (inside.startsWith('/')) {
+      tags.push({
+        tagName: inside.slice(1).trim(),
+        attrs: '',
+        isClosing: true,
+        isSelfClosing: false,
+      });
     } else {
-      stack.push(tagName);
+      const isSelfClosing = inside.endsWith('/');
+      const body = (isSelfClosing ? inside.slice(0, -1) : inside).trim();
+      const firstWs = body.search(/\s/);
+      const tagName = firstWs === -1 ? body : body.slice(0, firstWs);
+      const attrs = firstWs === -1 ? '' : body.slice(firstWs + 1).trim();
+
+      tags.push({
+        tagName,
+        attrs,
+        isClosing: false,
+        isSelfClosing,
+      });
+    }
+  }
+
+  return { tags, error: null };
+}
+
+function validateXmlTags(xml, fileName) {
+  const cleaned = cleanXml(xml);
+  if (!cleaned) return `${fileName}: XML file is empty.`;
+
+  const { tags, error } = scanXmlTags(cleaned);
+  if (error) return `${fileName}: ${error}`;
+
+  const stack = [];
+  for (const tag of tags) {
+    if (tag.isSelfClosing) continue;
+    if (tag.isClosing) {
+      const top = stack.pop();
+      if (!top) return `${fileName}: Unexpected closing tag </${tag.tagName}>.`;
+      if (top !== tag.tagName) return `${fileName}: Mismatched closing tag </${tag.tagName}> (expected </${top}>).`;
+    } else {
+      if (!tag.tagName || !/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(tag.tagName)) {
+        return `${fileName}: Invalid XML tag <${tag.tagName}>.`;
+      }
+      stack.push(tag.tagName);
     }
   }
   if (stack.length > 0) return `${fileName}: Unclosed XML tag <${stack[stack.length - 1]}>.`;
@@ -131,12 +203,11 @@ function extractXmlMeta(xmlFiles) {
 
   for (const xf of xmlFiles) {
     const isMainLayout = xf.name.toLowerCase() === 'activity_main.xml';
-    const tagRegex = /<([A-Za-z0-9_.]+)\s+([^>]*?)\/?>/g;
-    let m;
-    while ((m = tagRegex.exec(xf.content)) !== null) {
-      const fullTag = m[1];
-      if (fullTag.startsWith('?')) continue;
-      const attrs = m[2];
+    const { tags } = scanXmlTags(cleanXml(xf.content));
+    for (const t of tags) {
+      if (t.isClosing || !t.tagName) continue;
+      const fullTag = t.tagName;
+      const attrs = t.attrs;
       const shortTag = fullTag.includes('.') ? fullTag.split('.').pop() : fullTag;
       const idMatch = attrs.match(/android:id\s*=\s*"@\+?id\/([^"]+)"/i);
       const id = idMatch ? idMatch[1].trim() : '';

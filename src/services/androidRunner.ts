@@ -301,19 +301,24 @@ function executeDynamicAndroidHandler(
     /findViewById(?:<[^>]+>)?\s*\(\s*('[^']+')\s*\)/g,
     '__getView($1)'
   );
+  js = js.replace(/\(\s*(__getView\('[^']+'\))\s*\)/g, '$1');
 
   // Inject variable bindings found in onCreate / fields
   const bindingPrologue = Object.entries(varToWidgetId)
     .map(([vName, wId]) => `let ${vName} = __getView('${wId}');`)
     .join('\n');
 
+  // Strict receiver pattern: NEVER matches '(' so outer calls like Integer.parseInt(et1.getText()...) stay intact!
+  const RECV = `(?:__getView\\('[^']+'\\)|[A-Za-z_][A-Za-z0-9_$.]*)`;
+  const VAL_RECV = `(?:__getText\\([^)]+\\)(?:\\.trim\\(\\))?|__getView\\('[^']+'\\)|[A-Za-z_][A-Za-z0-9_$.]*(?:\\.trim\\(\\))?)`;
+
   // View getter & setter calls
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.getText\(\)\.toString\(\)/g, '__getText($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.text\.toString\(\)/g, '__getText($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.setText\(([^;]+)\);?/g, '__setText($1, $2);');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.text\s*=\s*([^\n;]+);?/g, '__setText($1, $2);');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.isChecked\(\)/g, '__isChecked($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.isChecked\b/g, '__isChecked($1)');
+  js = js.replace(new RegExp(`(${RECV})\\.getText\\(\\)\\.toString\\(\\)`, 'g'), '__getText($1)');
+  js = js.replace(new RegExp(`(${RECV})\\.text\\.toString\\(\\)`, 'g'), '__getText($1)');
+  js = js.replace(new RegExp(`(${RECV})\\.setText\\(([^;]+)\\);?`, 'g'), '__setText($1, $2);');
+  js = js.replace(new RegExp(`(${RECV})\\.text\\s*=\\s*([^\\n;]+);?`, 'g'), '__setText($1, $2);');
+  js = js.replace(new RegExp(`(${RECV})\\.isChecked\\(\\)`, 'g'), '__isChecked($1)');
+  js = js.replace(new RegExp(`(${RECV})\\.isChecked\\b`, 'g'), '__isChecked($1)');
 
   // Toast notifications
   js = js.replace(
@@ -322,15 +327,15 @@ function executeDynamicAndroidHandler(
   );
 
   // Kotlin / Java numeric conversions & String helpers
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.toIntOrNull\(\)\s*\?:\s*([0-9.-]+)/g, '(__toIntOrNull($1) ?? $2)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.toDoubleOrNull\(\)\s*\?:\s*([0-9.-]+)/g, '(__toDoubleOrNull($1) ?? $2)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.toInt\(\)/g, 'Integer.parseInt($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.toDouble\(\)/g, 'Double.parseDouble($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.toString\(\)/g, 'String($1)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.isNotEmpty\(\)/g, '(String($1).length > 0)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.isEmpty\(\)/g, '(String($1).length === 0)');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.length\(\)/g, '$1.length');
-  js = js.replace(/([A-Za-z0-9_$.()']+)\.equals\(([^)]+)\)/g, '($1 == $2)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.toIntOrNull\\(\\)\\s*\\?:\\s*([0-9.-]+)`, 'g'), '(__toIntOrNull($1) ?? $2)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.toDoubleOrNull\\(\\)\\s*\\?:\\s*([0-9.-]+)`, 'g'), '(__toDoubleOrNull($1) ?? $2)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.toInt\\(\\)`, 'g'), 'Integer.parseInt($1)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.toDouble\\(\\)`, 'g'), 'Double.parseDouble($1)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.toString\\(\\)`, 'g'), 'String($1)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.isNotEmpty\\(\\)`, 'g'), '(String($1).length > 0)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.isEmpty\\(\\)`, 'g'), '(String($1).length === 0)');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.length\\(\\)`, 'g'), '$1.length');
+  js = js.replace(new RegExp(`(${VAL_RECV})\\.equals\\(([^)]+)\\)`, 'g'), '($1 == $2)');
 
   // Kotlin template strings like "Sum: $sum" or "Result: ${a + b}"
   js = js.replace(/"([^"]*\$[^"]*)"/g, (_, inner) => {
@@ -533,6 +538,18 @@ export class AndroidRunnerService {
 
             if (resp.ok) {
               const data = await resp.json();
+              const isFalseXmlError =
+                Boolean(data.isError) &&
+                String(data.log || '').includes('XML Resource Error:') &&
+                files
+                  .filter((f) => f.language === 'xml')
+                  .every((f) => validateXmlStructure(f.content, f.name) === null);
+
+              if (isFalseXmlError) {
+                console.warn(`Docker endpoint ${rawUrl} reported stale XML error on valid XML; falling back.`);
+                continue;
+              }
+
               return {
                 passed: Boolean(data.passed),
                 isError: Boolean(data.isError),
