@@ -238,6 +238,71 @@ export default function App() {
     }
   }, [currentTab, currentUser.verifiedViaSheet, settings.googleSheetsUrl, syncAllFromSheets]);
 
+  // Keep active Faculty / Student Section & Batch synchronized with live Google Sheet records (including cached localStorage logins)
+  React.useEffect(() => {
+    if (!currentUser.verifiedViaSheet) return;
+    const cleanEmail = (currentUser.email || '').trim().toLowerCase();
+    const cleanReg = (currentUser.regNo || '').trim().toUpperCase();
+
+    if (currentUser.role === 'FACULTY' && faculty.length > 0 && cleanEmail) {
+      const matched = faculty.find((f) => (f.email || '').trim().toLowerCase() === cleanEmail);
+      if (matched) {
+        const nextSec = (matched.section || 'ALL').trim().toUpperCase();
+        const nextBatch = (matched.batch || 'ALL').trim().toUpperCase();
+        const nextDept = matched.department || currentUser.department;
+        const nextName = matched.name || currentUser.name;
+        if (
+          currentUser.section !== nextSec ||
+          currentUser.batch !== nextBatch ||
+          currentUser.department !== nextDept ||
+          currentUser.name !== nextName
+        ) {
+          const updated: User = {
+            ...currentUser,
+            section: nextSec,
+            batch: nextBatch,
+            department: nextDept,
+            name: nextName,
+          };
+          setCurrentUser(updated);
+          try {
+            localStorage.setItem(FACULTY_STORAGE_KEY, JSON.stringify(updated));
+          } catch (e) {}
+        }
+      }
+    } else if (currentUser.role === 'STUDENT' && students.length > 0 && (cleanEmail || cleanReg)) {
+      const matched = students.find(
+        (s) =>
+          (cleanReg && (s.regNo || '').trim().toUpperCase() === cleanReg) ||
+          (cleanEmail && (s.email || '').trim().toLowerCase() === cleanEmail)
+      );
+      if (matched) {
+        const nextSec = (matched.section || 'A').trim().toUpperCase();
+        const nextBatch = (matched.batch || 'A').trim().toUpperCase();
+        const nextDept = matched.department || currentUser.department;
+        const nextName = matched.name || currentUser.name;
+        if (
+          currentUser.section !== nextSec ||
+          currentUser.batch !== nextBatch ||
+          currentUser.department !== nextDept ||
+          currentUser.name !== nextName
+        ) {
+          const updated: User = {
+            ...currentUser,
+            section: nextSec,
+            batch: nextBatch,
+            department: nextDept,
+            name: nextName,
+          };
+          setCurrentUser(updated);
+          try {
+            localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(updated));
+          } catch (e) {}
+        }
+      }
+    }
+  }, [faculty, students, currentUser]);
+
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);

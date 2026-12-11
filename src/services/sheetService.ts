@@ -20,6 +20,14 @@ import {
  * Configured via environment variables (.env) or localStorage
  */
 export class SheetService {
+  private static formatAppsScriptError(rawError: string): string {
+    const msg = String(rawError || '').trim();
+    if (msg.toLowerCase().includes('permission to access the requested document')) {
+      return `${msg} — Fix in Google Apps Script: Deploy > Manage deployments > Edit > Version: "New version" > set "Execute as: Me" (not "User accessing the web app") and "Who has access: Anyone" using the Google account that owns the Sheet.`;
+    }
+    return msg;
+  }
+
   /**
    * Fetch active exercises from Google Sheets via Apps Script GET
    */
@@ -157,7 +165,7 @@ export class SheetService {
         };
       }
 
-      const rawError = String(data.error || '');
+      const rawError = SheetService.formatAppsScriptError(String(data.error || ''));
       if (portalRole === 'FACULTY') {
         const facultyError =
           rawError && !rawError.includes('Students sheet') && !rawError.includes('Reg No')
@@ -624,7 +632,11 @@ export class SheetService {
       if (response.ok) {
         const text = await response.text();
         try {
-          return JSON.parse(text);
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.error) {
+            parsed.error = SheetService.formatAppsScriptError(parsed.error);
+          }
+          return parsed;
         } catch {
           return {
             success: false,
@@ -643,7 +655,11 @@ export class SheetService {
       if (response.ok) {
         const text = await response.text();
         try {
-          return JSON.parse(text);
+          const parsed = JSON.parse(text);
+          if (parsed && parsed.error) {
+            parsed.error = SheetService.formatAppsScriptError(parsed.error);
+          }
+          return parsed;
         } catch {
           return {
             success: false,

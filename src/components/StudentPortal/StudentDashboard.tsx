@@ -121,8 +121,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   }, [currentUser, submissions, visibleExercises, visibleExerciseIds, isEseMode]);
 
   const labExercises = useMemo(
-    () => exercises.filter((ex) => (ex.assessmentType || 'LAB') !== 'ESE'),
-    [exercises]
+    () =>
+      exercises.filter((ex) => {
+        if ((ex.assessmentType || 'LAB') === 'ESE') return false;
+        const stuSec = (currentUser.section || '').trim().toUpperCase();
+        const exSec = (ex.section || 'ALL').trim().toUpperCase();
+        if (stuSec && stuSec !== 'ALL' && exSec !== 'ALL' && exSec !== stuSec) return false;
+        const stuBatch = (currentUser.batch || '').trim().toUpperCase();
+        const exBatch = (ex.batch || 'ALL').trim().toUpperCase();
+        if (stuBatch && stuBatch !== 'ALL' && exBatch !== 'ALL' && exBatch !== stuBatch) return false;
+        return true;
+      }),
+    [exercises, currentUser.section, currentUser.batch]
   );
 
   const labSubmissions = useMemo(

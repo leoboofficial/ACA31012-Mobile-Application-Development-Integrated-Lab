@@ -55,7 +55,7 @@ function doGet(e) {
       ]
     });
   } catch (err) {
-    return jsonResponse({ success: false, error: err.toString() });
+    return jsonResponse({ success: false, error: formatAppsScriptError(err) });
   }
 }
 
@@ -151,7 +151,7 @@ function doPost(e) {
     }
     return jsonResponse({ error: 'Unknown action: ' + action });
   } catch (err) {
-    return jsonResponse({ success: false, error: err.toString() });
+    return jsonResponse({ success: false, error: formatAppsScriptError(err) });
   }
 }
 
@@ -353,8 +353,48 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function formatAppsScriptError(err) {
+  const msg = err ? err.toString() : 'Unknown Apps Script error';
+  if (msg.indexOf('permission to access the requested document') !== -1) {
+    return (
+      msg +
+      ' — Fix in Google Sheets > Extensions > Apps Script: Deploy > Manage deployments > Edit (pencil) > Version: New version > set "Execute as: Me" (NOT "User accessing the web app") and "Who has access: Anyone", then Deploy while signed into only the Sheet owner Google account.'
+    );
+  }
+  return msg;
+}
+
+function getSpreadsheet() {
+  const props = PropertiesService.getScriptProperties();
+  let ss = null;
+  try {
+    ss = SpreadsheetApp.getActiveSpreadsheet();
+  } catch (e) {
+    const savedId = props.getProperty('SPREADSHEET_ID');
+    if (savedId) {
+      return SpreadsheetApp.openById(savedId);
+    }
+    throw e;
+  }
+  if (!ss) {
+    const savedId = props.getProperty('SPREADSHEET_ID');
+    if (savedId) {
+      ss = SpreadsheetApp.openById(savedId);
+    }
+  }
+  if (!ss) {
+    throw new Error('No active Google Spreadsheet bound to this Apps Script. Open Extensions > Apps Script from inside your Google Sheet and run setupAllSheets().');
+  }
+  try {
+    if (props.getProperty('SPREADSHEET_ID') !== ss.getId()) {
+      props.setProperty('SPREADSHEET_ID', ss.getId());
+    }
+  } catch (propErr) {}
+  return ss;
+}
+
 function getSheet(name) {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ss = getSpreadsheet();
   let sheet = ss.getSheetByName(name);
   if (!sheet) {
     sheet = ss.insertSheet(name);
@@ -438,16 +478,23 @@ function loginUserManual(email, regNo, personalEmail, deviceId, portalRole) {
         error: 'Access Denied: Official Email (' + cleanEmail + ') is not authorized. The Faculty sheet is currently empty.'
       };
     }
+    const facHeaders = facultyData[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+    const fEmailIdx = facHeaders.indexOf('email') !== -1 ? facHeaders.indexOf('email') : 0;
+    const fNameIdx = facHeaders.indexOf('name') !== -1 ? facHeaders.indexOf('name') : 1;
+    const fDeptIdx = facHeaders.indexOf('department') !== -1 ? facHeaders.indexOf('department') : 2;
+    const fSecIdx = facHeaders.indexOf('section') !== -1 ? facHeaders.indexOf('section') : 3;
+    const fBatchIdx = facHeaders.indexOf('batch') !== -1 ? facHeaders.indexOf('batch') : 4;
+
     for (let i = 1; i < facultyData.length; i++) {
-      const fEmail = (facultyData[i][0] || '').toString().trim().toLowerCase();
+      const fEmail = (facultyData[i][fEmailIdx] || '').toString().trim().toLowerCase();
       if (fEmail && fEmail === cleanEmail) {
         return {
           role: 'FACULTY',
           email: cleanEmail,
-          name: facultyData[i][1] || cleanEmail,
-          department: facultyData[i][2] || 'Department of Computer Applications',
-          section: facultyData[i][3] ? String(facultyData[i][3]).trim().toUpperCase() : 'ALL',
-          batch: facultyData[i][4] ? String(facultyData[i][4]).trim().toUpperCase() : 'ALL'
+          name: facultyData[i][fNameIdx] || cleanEmail,
+          department: facultyData[i][fDeptIdx] || 'Department of Computer Applications',
+          section: facultyData[i][fSecIdx] ? String(facultyData[i][fSecIdx]).trim().toUpperCase() : 'ALL',
+          batch: facultyData[i][fBatchIdx] ? String(facultyData[i][fBatchIdx]).trim().toUpperCase() : 'ALL'
         };
       }
     }
@@ -476,20 +523,28 @@ function loginUserManual(email, regNo, personalEmail, deviceId, portalRole) {
     };
   }
 
+  const stuHeaders = studentData[0].map(function(h) { return String(h || '').trim().toLowerCase(); });
+  const sEmailIdx = stuHeaders.indexOf('email') !== -1 ? stuHeaders.indexOf('email') : 0;
+  const sRegIdx = stuHeaders.indexOf('regno') !== -1 ? stuHeaders.indexOf('regno') : 1;
+  const sNameIdx = stuHeaders.indexOf('name') !== -1 ? stuHeaders.indexOf('name') : 2;
+  const sDeptIdx = stuHeaders.indexOf('department') !== -1 ? stuHeaders.indexOf('department') : 3;
+  const sSecIdx = stuHeaders.indexOf('section') !== -1 ? stuHeaders.indexOf('section') : 4;
+  const sBatchIdx = stuHeaders.indexOf('batch') !== -1 ? stuHeaders.indexOf('batch') : 5;
+
   let emailFoundInStudents = false;
   let regFoundInStudents = false;
 
   for (let i = 1; i < studentData.length; i++) {
-    const sEmail = (studentData[i][0] || '').toString().trim().toLowerCase();
-    const sReg = (studentData[i][1] || '').toString().trim().toUpperCase();
+    const sEmail = (studentData[i][sEmailIdx] || '').toString().trim().toLowerCase();
+    const sReg = (studentData[i][sRegIdx] || '').toString().trim().toUpperCase();
     if (sEmail && sEmail === cleanEmail) emailFoundInStudents = true;
     if (sReg && sReg === cleanReg) regFoundInStudents = true;
 
     if (sEmail && sReg && sEmail === cleanEmail && sReg === cleanReg) {
-      const stuName = studentData[i][2] || cleanEmail;
-      const stuDept = studentData[i][3] || 'Department of Computer Applications';
-      const stuSection = studentData[i][4] ? String(studentData[i][4]).trim().toUpperCase() : 'A';
-      const stuBatch = studentData[i][5] ? String(studentData[i][5]).trim().toUpperCase() : 'A';
+      const stuName = studentData[i][sNameIdx] || cleanEmail;
+      const stuDept = studentData[i][sDeptIdx] || 'Department of Computer Applications';
+      const stuSection = studentData[i][sSecIdx] ? String(studentData[i][sSecIdx]).trim().toUpperCase() : 'A';
+      const stuBatch = studentData[i][sBatchIdx] ? String(studentData[i][sBatchIdx]).trim().toUpperCase() : 'A';
 
       // Check if same Personal Mail ID or Device ID was already used for ANOTHER student!
       const proxyCheck = detectMultiStudentProxy(sReg, cleanPersonalMail, cleanDeviceId);
@@ -1709,8 +1764,12 @@ function saveRubricTemplates(payload) {
   };
 }
 
-// 9. INITIALIZE ALL 10 SHEETS WITH STANDARD HEADERS (NO SAMPLE COURSE DATA)
+// 9. INITIALIZE ALL 11 SHEETS WITH STANDARD HEADERS (NO SAMPLE COURSE DATA)
 function setupAllSheets() {
+  const ss = getSpreadsheet();
+  try {
+    PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
+  } catch (e) {}
   const exSheet = getSheet('Exercises');
   if (exSheet.getLastRow() === 0) {
     exSheet.appendRow([

@@ -98,6 +98,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           email: matchedFac.email,
           name: matchedFac.name,
           department: matchedFac.department || 'Department of Computer Applications',
+          section: (matchedFac.section || 'ALL').trim().toUpperCase(),
+          batch: (matchedFac.batch || 'ALL').trim().toUpperCase(),
           verifiedViaSheet: true,
         };
         setSuccessMsg(`Signed in (Sandbox Mode) as ${verifiedFac.name}.`);
@@ -132,6 +134,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         name: matchedStu.name,
         regNo: matchedStu.regNo,
         department: matchedStu.department || 'Department of Computer Applications',
+        section: (matchedStu.section || 'A').trim().toUpperCase(),
+        batch: (matchedStu.batch || 'A').trim().toUpperCase(),
         verifiedViaSheet: true,
       };
       setSuccessMsg(`Signed in (Sandbox Mode) as ${verifiedStu.name} (${verifiedStu.regNo}).`);
@@ -189,6 +193,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           name: result.user.name,
           regNo: verifiedRegNo,
           department: result.user.department || 'Department of Computer Applications',
+          section: (result.user.section || (verifiedRole === 'FACULTY' ? 'ALL' : 'A')).trim().toUpperCase(),
+          batch: (result.user.batch || (verifiedRole === 'FACULTY' ? 'ALL' : 'A')).trim().toUpperCase(),
           verifiedViaSheet: true,
         };
 

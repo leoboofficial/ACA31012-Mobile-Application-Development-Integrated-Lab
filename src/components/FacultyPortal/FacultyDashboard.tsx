@@ -75,11 +75,24 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
 
   // Section & Batch Scoping (defaults to faculty's assigned section/batch or ALL)
   const [selectedSection, setSelectedSection] = useState<string>(
-    currentUser.section && currentUser.section !== 'ALL' ? currentUser.section : 'ALL'
+    currentUser.section && currentUser.section !== 'ALL' ? currentUser.section.trim().toUpperCase() : 'ALL'
   );
   const [selectedBatch, setSelectedBatch] = useState<string>(
-    currentUser.batch && currentUser.batch !== 'ALL' ? currentUser.batch : 'ALL'
+    currentUser.batch && currentUser.batch !== 'ALL' ? currentUser.batch.trim().toUpperCase() : 'ALL'
   );
+
+  React.useEffect(() => {
+    setSelectedSection(
+      currentUser.section && currentUser.section.trim().toUpperCase() !== 'ALL'
+        ? currentUser.section.trim().toUpperCase()
+        : 'ALL'
+    );
+    setSelectedBatch(
+      currentUser.batch && currentUser.batch.trim().toUpperCase() !== 'ALL'
+        ? currentUser.batch.trim().toUpperCase()
+        : 'ALL'
+    );
+  }, [currentUser.email, currentUser.section, currentUser.batch]);
 
   React.useEffect(() => {
     setEseTitleDraft(examConfig.eseTitle || 'End Semester Practical Examination');
@@ -219,6 +232,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
                   <option value="A">Section A</option>
                   <option value="B">Section B</option>
                   <option value="C">Section C</option>
+                  {selectedSection !== 'ALL' && !['A', 'B', 'C'].includes(selectedSection) && (
+                    <option value={selectedSection}>Section {selectedSection}</option>
+                  )}
                 </select>
                 <select
                   value={selectedBatch}
@@ -228,6 +244,9 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
                   <option value="ALL">All Batches</option>
                   <option value="A">Batch A</option>
                   <option value="B">Batch B</option>
+                  {selectedBatch !== 'ALL' && !['A', 'B'].includes(selectedBatch) && (
+                    <option value={selectedBatch}>Batch {selectedBatch}</option>
+                  )}
                 </select>
               </div>
             </div>
