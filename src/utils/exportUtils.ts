@@ -1,4 +1,5 @@
 import { Exercise, StudentRecord, Submission, Violation } from '../types';
+import { isOfficialSubmission } from './submissionHelpers';
 
 /**
  * Utility functions for exporting faculty assessment results:
@@ -38,7 +39,9 @@ export const exportConsolidatedMarksheetCSV = (
   const studentBestScores = new Map<string, Map<string, number>>();
   const studentSubmissionsCount = new Map<string, number>();
 
-  submissions.forEach((sub) => {
+  const officialSubmissions = submissions.filter(isOfficialSubmission);
+
+  officialSubmissions.forEach((sub) => {
     const reg = (sub.regNo || '').trim().toUpperCase();
     if (!studentBestScores.has(reg)) {
       studentBestScores.set(reg, new Map());
@@ -68,7 +71,7 @@ export const exportConsolidatedMarksheetCSV = (
     });
   });
 
-  submissions.forEach((sub) => {
+  officialSubmissions.forEach((sub) => {
     const reg = sub.regNo.trim().toUpperCase();
     if (!allStudentsMap.has(reg)) {
       allStudentsMap.set(reg, {

@@ -128,7 +128,11 @@ export type SubmissionStatus =
   | 'FAILED'
   | 'COMPILATION ERROR'
   | 'TIME LIMIT EXCEEDED'
-  | 'PENDING';
+  | 'PENDING'
+  | 'RUN — PASSED'
+  | 'RUN — FAILED'
+  | 'RUN — COMPILATION ERROR'
+  | 'RUN — TIME LIMIT EXCEEDED';
 
 export interface Submission {
   id: string;
@@ -142,6 +146,7 @@ export interface Submission {
   exerciseId: string;
   exerciseTitle?: string;
   assessmentType?: AssessmentType;
+  entryType?: 'SUBMIT' | 'RUN';
   code: string;
   status: SubmissionStatus;
   publicLog: string;

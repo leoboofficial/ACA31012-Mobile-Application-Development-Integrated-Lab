@@ -801,19 +801,52 @@ function saveSubmissionAndViolations(payload) {
   const stuName = (sub.studentName || '').toString().trim();
   const deviceId = (sub.deviceId || '').toString().trim();
   const assessmentType = String(sub.assessmentType || 'LAB').trim().toUpperCase() === 'ESE' ? 'ESE' : 'LAB';
+  const rawStatus = String(sub.status || '').trim();
+  const entryType =
+    String(sub.entryType || '').trim().toUpperCase() === 'RUN' ||
+    rawStatus.toUpperCase().indexOf('RUN') === 0
+      ? 'RUN'
+      : 'SUBMIT';
+  const exId = String(sub.exerciseId || '').trim();
 
   const proxyCheck = detectMultiStudentProxy(regNo, personalMail, deviceId);
 
   const subSheet = getSheet('Submissions');
   const subHeaders = [
     'Timestamp', 'Official Email', 'Recorded Mail ID', 'Reg No', 'Student Name',
-    'Exercise ID', 'Exercise Title', 'Status', 'Score', 'Device ID', 'Multi-Student Flag', 'Source Code', 'Assessment Type'
+    'Exercise ID', 'Exercise Title', 'Status', 'Score', 'Device ID', 'Multi-Student Flag', 'Source Code', 'Assessment Type', 'Entry Type'
   ];
   if (subSheet.getLastRow() === 0) {
     subSheet.appendRow(subHeaders);
     subSheet.getRange(1, 1, 1, subHeaders.length).setFontWeight('bold');
-  } else if (subSheet.getLastColumn() < 13) {
-    subSheet.getRange(1, 13).setValue('Assessment Type').setFontWeight('bold');
+  } else {
+    if (subSheet.getLastColumn() < 13) {
+      subSheet.getRange(1, 13).setValue('Assessment Type').setFontWeight('bold');
+    }
+    if (subSheet.getLastColumn() < 14) {
+      subSheet.getRange(1, 14).setValue('Entry Type').setFontWeight('bold');
+    }
+  }
+
+  // Enforce one-time official submission per student per exercise (unlimited RUN logs still allowed)
+  if (entryType === 'SUBMIT' && exId && (regNo || officialEmail)) {
+    const existingRows = subSheet.getDataRange().getValues();
+    for (let i = 1; i < existingRows.length; i++) {
+      const rEmail = String(existingRows[i][1] || '').trim().toLowerCase();
+      const rReg = String(existingRows[i][3] || '').trim().toUpperCase();
+      const rExId = String(existingRows[i][5] || '').trim();
+      const rStatus = String(existingRows[i][7] || '').trim().toUpperCase();
+      const rEntry = String(existingRows[i][13] || '').trim().toUpperCase();
+      const isExistingSubmit = rEntry ? rEntry === 'SUBMIT' : rStatus.indexOf('RUN') !== 0;
+      const sameStudent = (regNo && rReg === regNo) || (officialEmail && rEmail === officialEmail);
+      if (isExistingSubmit && sameStudent && rExId === exId) {
+        return {
+          success: false,
+          duplicate: true,
+          error: 'Only one official submission is allowed per exercise. This program is already submitted (read-only).'
+        };
+      }
+    }
   }
 
   const subRow = [
@@ -822,14 +855,15 @@ function saveSubmissionAndViolations(payload) {
     personalMail,
     regNo,
     stuName,
-    sub.exerciseId || '',
+    exId,
     sub.exerciseTitle || '',
-    sub.status || '',
+    rawStatus,
     sub.score !== undefined ? String(sub.score) : '0',
     deviceId || 'UNKNOWN',
     proxyCheck.isFlagged ? proxyCheck.message : 'CLEAR',
     sub.sourceCode || sub.code || '',
-    assessmentType
+    assessmentType,
+    entryType
   ];
   subSheet.appendRow(subRow);
   subSheet.getRange(subSheet.getLastRow(), 1, 1, subRow.length).setNumberFormat('@');
@@ -884,6 +918,9 @@ function getSubmissions() {
     if (!officialEmail && !regNo) continue;
     const score = parseFloat(row[8]) || 0;
     const rawType = String(row[12] || 'LAB').trim().toUpperCase();
+    const rowStatus = String(row[7] || 'PENDING').trim();
+    const rawEntryType = String(row[13] || '').trim().toUpperCase();
+    const entryType = rawEntryType === 'RUN' || rowStatus.toUpperCase().indexOf('RUN') === 0 ? 'RUN' : 'SUBMIT';
     results.push({
       id: 'SUB_SHEET_' + i,
       timestamp: String(row[0] || ''),
@@ -893,7 +930,7 @@ function getSubmissions() {
       studentName: String(row[4] || '').trim(),
       exerciseId: String(row[5] || '').trim(),
       exerciseTitle: String(row[6] || '').trim(),
-      status: String(row[7] || 'PENDING').trim(),
+      status: rowStatus,
       score: score,
       publicPassed: score >= 50,
       privatePassed: score === 100,
@@ -902,7 +939,8 @@ function getSubmissions() {
       deviceId: String(row[9] || '').trim(),
       multiStudentAlert: String(row[10] || '').trim() === 'CLEAR' ? '' : String(row[10] || '').trim(),
       code: String(row[11] || ''),
-      assessmentType: rawType === 'ESE' ? 'ESE' : 'LAB'
+      assessmentType: rawType === 'ESE' ? 'ESE' : 'LAB',
+      entryType: entryType
     });
   }
   return results.reverse();
@@ -1806,9 +1844,9 @@ function setupAllSheets() {
   if (subSheet.getLastRow() === 0) {
     subSheet.appendRow([
       'Timestamp', 'Official Email', 'Recorded Mail ID', 'Reg No', 'Student Name',
-      'Exercise ID', 'Exercise Title', 'Status', 'Score', 'Device ID', 'Multi-Student Flag', 'Source Code', 'Assessment Type'
+      'Exercise ID', 'Exercise Title', 'Status', 'Score', 'Device ID', 'Multi-Student Flag', 'Source Code', 'Assessment Type', 'Entry Type'
     ]);
-    subSheet.getRange(1, 1, 1, 13).setFontWeight('bold');
+    subSheet.getRange(1, 1, 1, 14).setFontWeight('bold');
   }
 
   const vioSheet = getSheet('Violations');

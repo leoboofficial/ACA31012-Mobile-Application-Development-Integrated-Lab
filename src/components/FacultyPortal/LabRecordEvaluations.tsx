@@ -47,6 +47,7 @@ import {
   getCriteriaMaxTotal,
   getEvaluationDisplayTotals,
 } from '../../utils/rubricScoring';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 
 interface LabRecordEvaluationsProps {
   evaluations: StudentLabRecordSubmission[];
@@ -124,6 +125,7 @@ export const LabRecordEvaluations: React.FC<LabRecordEvaluationsProps> = ({
   const modeSubmissions = React.useMemo(
     () =>
       submissions.filter((s) => {
+        if (!isOfficialSubmission(s)) return false;
         if (s.assessmentType === 'ESE' || s.assessmentType === 'LAB') {
           return s.assessmentType === evalMode;
         }
@@ -1119,7 +1121,9 @@ export const LabRecordEvaluations: React.FC<LabRecordEvaluationsProps> = ({
           onClose={() => setPreviewStudent(null)}
           currentUser={previewStudent}
           exercises={exercises.filter((e) => (e.assessmentType || 'LAB') !== 'ESE')}
-          submissions={submissions.filter((s) => (s.assessmentType || 'LAB') !== 'ESE')}
+          submissions={submissions.filter(
+            (s) => isOfficialSubmission(s) && (s.assessmentType || 'LAB') !== 'ESE'
+          )}
           evaluation={evaluations.find(
             (e) =>
               (e.assessmentType || 'LAB') === 'LAB' &&

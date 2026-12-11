@@ -40,6 +40,7 @@ import {
   computeAutoDynamicScores,
   getEvaluationDisplayTotals,
 } from '../../utils/rubricScoring';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 
 interface SubmissionsHubProps {
   submissions: Submission[];
@@ -71,7 +72,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
   } | null>(null);
   const [filterExercise, setFilterExercise] = useState('ALL');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterScope, setFilterScope] = useState<'ALL' | 'OFFICIAL'>('ALL');
+  const [filterScope, setFilterScope] = useState<'ALL' | 'SUBMITTED' | 'RUNS'>('ALL');
   const [search, setSearch] = useState('');
   const [showExportModal, setShowExportModal] = useState(false);
   const [reTesting, setReTesting] = useState(false);
@@ -128,11 +129,11 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
     return matchedEx?.assessmentType === 'ESE' ? 'ESE' : 'LAB';
   };
 
-  // Identify the single primary/official submission per (student, exercise, mode)
-  // Highest score wins; ties go to the newest submission (submissions array is newest-first).
-  const { primarySubmissions, attemptCountByKey } = useMemo(() => {
-    const bestByKey = new Map<string, Submission>();
-    const counts = new Map<string, number>();
+  // Separate official one-time submissions (eligible for evaluation) from student test runs (view only)
+  const { officialCount, runCount, runCountByKey } = useMemo(() => {
+    let official = 0;
+    let runs = 0;
+    const runCounts = new Map<string, number>();
 
     submissions.forEach((s) => {
       const studentKey = (s.regNo || s.studentEmail || s.id || '').trim().toUpperCase();
@@ -143,16 +144,18 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
           ? 'ESE'
           : 'LAB';
       const key = `${studentKey}__${s.exerciseId}__${mode}`;
-      counts.set(key, (counts.get(key) || 0) + 1);
-      const existing = bestByKey.get(key);
-      if (!existing || s.score > existing.score) {
-        bestByKey.set(key, s);
+      if (isOfficialSubmission(s)) {
+        official += 1;
+      } else {
+        runs += 1;
+        runCounts.set(key, (runCounts.get(key) || 0) + 1);
       }
     });
 
     return {
-      primarySubmissions: new Set<Submission>(bestByKey.values()),
-      attemptCountByKey: counts,
+      officialCount: official,
+      runCount: runs,
+      runCountByKey: runCounts,
     };
   }, [submissions, exercises]);
 
@@ -175,6 +178,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
     );
     const modeExerciseIds = new Set(modeExercises.map((ex) => ex.id));
     const modeSubmissions = submissions.filter((sub) => {
+      if (!isOfficialSubmission(sub)) return false;
       if (sub.assessmentType === 'ESE' || sub.assessmentType === 'LAB') {
         return sub.assessmentType === mode;
       }
@@ -309,7 +313,11 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
   };
 
   const filtered = submissions.filter((s) => {
-    const matchesScope = filterScope === 'ALL' || primarySubmissions.has(s);
+    const isSub = isOfficialSubmission(s);
+    const matchesScope =
+      filterScope === 'ALL' ||
+      (filterScope === 'SUBMITTED' && isSub) ||
+      (filterScope === 'RUNS' && !isSub);
     const matchesEx = filterExercise === 'ALL' || s.exerciseId === filterExercise;
     const matchesStat = filterStatus === 'ALL' || s.status === filterStatus;
     const matchesSearch =
@@ -357,6 +365,30 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
             <Terminal className="w-3.5 h-3.5 text-purple-600" /> Compile Error
           </span>
         );
+      case 'RUN — PASSED':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 flex items-center gap-1 w-fit">
+            <CheckCircle2 className="w-3.5 h-3.5 text-sky-600" /> Run Passed
+          </span>
+        );
+      case 'RUN — COMPILATION ERROR':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1 w-fit">
+            <Terminal className="w-3.5 h-3.5 text-purple-600" /> Run Compile Error
+          </span>
+        );
+      case 'RUN — TIME LIMIT EXCEEDED':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1 w-fit">
+            <Clock className="w-3.5 h-3.5 text-amber-600" /> Run Timeout
+          </span>
+        );
+      case 'RUN — FAILED':
+        return (
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300 flex items-center gap-1 w-fit">
+            <XCircle className="w-3.5 h-3.5 text-slate-500" /> Run Failed
+          </span>
+        );
       default:
         return (
           <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 w-fit">
@@ -367,7 +399,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
   };
 
   const selectedEvalCtx = selectedSub ? getEvaluationContext(selectedSub) : null;
-  const isSelectedPrimary = selectedSub ? primarySubmissions.has(selectedSub) : false;
+  const isSelectedPrimary = selectedSub ? isOfficialSubmission(selectedSub) : false;
 
   return (
     <div className="space-y-6">
@@ -414,6 +446,30 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
           <div className="inline-flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200">
             <button
               type="button"
+              onClick={() => setFilterScope('SUBMITTED')}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                filterScope === 'SUBMITTED'
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="Show only final submitted code eligible for faculty evaluation"
+            >
+              Submitted for Eval ({officialCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterScope('RUNS')}
+              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
+                filterScope === 'RUNS'
+                  ? 'bg-sky-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              title="View all student test runs (evaluation disabled)"
+            >
+              Student Runs ({runCount})
+            </button>
+            <button
+              type="button"
               onClick={() => setFilterScope('ALL')}
               className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
                 filterScope === 'ALL'
@@ -422,18 +478,6 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
               }`}
             >
               All ({submissions.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterScope('OFFICIAL')}
-              className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${
-                filterScope === 'OFFICIAL'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-              title="Show only each student's official submitted code per exercise"
-            >
-              Submitted for Eval ({primarySubmissions.size})
             </button>
           </div>
           <select
@@ -457,6 +501,8 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
             <option value="ALL TEST CASES PASSED">All Passed</option>
             <option value="PARTIAL PASS">Partial Pass</option>
             <option value="FAILED">Failed</option>
+            <option value="RUN — PASSED">Run Passed</option>
+            <option value="RUN — FAILED">Run Failed</option>
           </select>
         </div>
       </div>
@@ -487,12 +533,12 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
                 filtered.map((s) => {
                   const proxyWarn = getProxyWarning(s);
                   const evalCtx = getEvaluationContext(s);
-                  const isPrimary = primarySubmissions.has(s);
-                  const groupAttempts = attemptCountByKey.get(getSubmissionGroupKey(s)) || 1;
+                  const isPrimary = isOfficialSubmission(s);
+                  const groupRuns = runCountByKey.get(getSubmissionGroupKey(s)) || 0;
                   return (
                     <tr
                       key={s.id}
-                      className={`transition ${isPrimary ? 'hover:bg-slate-50/80' : 'bg-slate-50/40 hover:bg-slate-50/80'}`}
+                      className={`transition ${isPrimary ? 'hover:bg-slate-50/80' : 'bg-slate-50/50 hover:bg-slate-100/70'}`}
                     >
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
                         <div>{s.timestamp}</div>
@@ -514,28 +560,37 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-medium text-slate-800">{s.exerciseTitle || s.exerciseId}</div>
-                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 flex-wrap">
+                        <div className="text-[10px] font-mono text-slate-400 flex items-center gap-1.5 flex-wrap mt-0.5">
                           <span>{s.exerciseId} • {evalCtx.mode}</span>
-                          {isPrimary && groupAttempts > 1 && (
-                            <span className="font-sans font-semibold text-indigo-600">
-                              • Official ({groupAttempts} runs)
+                          {isPrimary ? (
+                            <span className="font-sans font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              FINAL SUBMISSION{groupRuns > 0 ? ` (${groupRuns} runs)` : ''}
                             </span>
-                          )}
-                          {!isPrimary && (
-                            <span className="font-sans text-slate-400">• Earlier Run</span>
+                          ) : (
+                            <span className="font-sans font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                              TEST RUN (VIEW ONLY)
+                            </span>
                           )}
                         </div>
                       </td>
                       <td className="py-3 px-4">{getStatusBadge(s.status)}</td>
                       <td className="py-3 px-4 font-bold text-slate-900 text-sm">
-                        <span className={s.score === 100 ? 'text-emerald-600' : s.score > 0 ? 'text-amber-600' : 'text-rose-600'}>
-                          {s.score}
-                        </span>
-                        <span className="text-slate-400 font-normal text-xs">/100</span>
+                        {isPrimary ? (
+                          <>
+                            <span className={s.score === 100 ? 'text-emerald-600' : s.score > 0 ? 'text-amber-600' : 'text-rose-600'}>
+                              {s.score}
+                            </span>
+                            <span className="text-slate-400 font-normal text-xs">/100</span>
+                          </>
+                        ) : (
+                          <span className="text-xs font-mono text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         {!isPrimary ? (
-                          <span className="text-[11px] text-slate-400 italic">Attempt History</span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                            Run Log (Eval Disabled)
+                          </span>
                         ) : evalCtx.isApproved ? (
                           <div className="space-y-0.5">
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -649,20 +704,26 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
                   <div className="text-[11px] text-slate-500">Evaluation &amp; Approval Status</div>
                   <div className="mt-1 space-y-1.5">
                     {getStatusBadge(selectedSub.status)}
-                    {selectedEvalCtx && (
-                      <div>
-                        {selectedEvalCtx.isApproved ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Faculty Approved ({selectedEvalCtx.totals.total}/{selectedEvalCtx.totals.maxTotal})
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                            <Clock className="w-3 h-3 text-amber-600" />
-                            Pending Faculty Approval
-                          </span>
-                        )}
-                      </div>
+                    {isSelectedPrimary ? (
+                      selectedEvalCtx && (
+                        <div>
+                          {selectedEvalCtx.isApproved ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                              Faculty Approved ({selectedEvalCtx.totals.total}/{selectedEvalCtx.totals.maxTotal})
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              <Clock className="w-3 h-3 text-amber-600" />
+                              Pending Faculty Approval
+                            </span>
+                          )}
+                        </div>
+                      )
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-100 text-sky-800 border border-sky-200">
+                        Test Run Only — Evaluation Enabled Only on Submitted Code
+                      </span>
                     )}
                   </div>
                 </div>
@@ -693,7 +754,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
                     </>
                   ) : (
                     <span className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 border border-slate-200 text-xs font-semibold">
-                      Earlier Attempt (Code Inspection Only)
+                      Student Run Log (View Only)
                     </span>
                   )}
                   <button
@@ -774,6 +835,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
           exercises={exercises}
           studentSubmissions={submissions.filter(
             (sub) =>
+              isOfficialSubmission(sub) &&
               sub.regNo.trim().toUpperCase() ===
                 selectedEvalTarget.record.regNo.trim().toUpperCase() &&
               getSubmissionMode(sub) === selectedEvalTarget.mode

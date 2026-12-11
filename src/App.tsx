@@ -28,6 +28,7 @@ import {
   buildLegacyRubricBreakdown,
   computeAutoDynamicScores,
 } from './utils/rubricScoring';
+import { isOfficialSubmission } from './utils/submissionHelpers';
 
 function detectPortalFromUrl(): 'faculty' | 'student' | 'coordinator' {
   if (typeof window === 'undefined') return 'student';
@@ -509,6 +510,7 @@ export default function App() {
     );
     const modeExerciseIds = new Set(modeExercises.map((e) => e.id));
     const modeSubmissions = submissions.filter((s) => {
+      if (!isOfficialSubmission(s)) return false;
       if (s.assessmentType === 'ESE' || s.assessmentType === 'LAB') {
         return s.assessmentType === assessmentType;
       }
@@ -681,9 +683,50 @@ export default function App() {
     }
   };
 
-  // Student: Submit code
+  // Student: Log unlimited test runs so Faculty can view run history (non-evaluative)
+  const handleLogRun = async (runEntry: Submission, sessionViolations: Violation[]) => {
+    const normalizedRun: Submission = {
+      ...runEntry,
+      entryType: 'RUN',
+    };
+    setSubmissions((prev) => [normalizedRun, ...prev]);
+
+    if (sessionViolations.length > 0) {
+      setViolations((prev) => [...sessionViolations, ...prev]);
+    }
+
+    if (settings.googleSheetsUrl) {
+      await SheetService.saveSubmission(
+        settings.googleSheetsUrl,
+        normalizedRun,
+        sessionViolations
+      ).catch(() => false);
+    }
+  };
+
+  // Student: Submit code (strictly one-time per student per exercise)
   const handleSubmitCode = async (submission: Submission, sessionViolations: Violation[]) => {
-    setSubmissions((prev) => [submission, ...prev]);
+    const cleanReg = (submission.regNo || '').trim().toUpperCase();
+    const cleanEmail = (submission.studentEmail || '').trim().toLowerCase();
+    const alreadySubmitted = submissions.some(
+      (s) =>
+        isOfficialSubmission(s) &&
+        s.exerciseId === submission.exerciseId &&
+        ((cleanReg && s.regNo.trim().toUpperCase() === cleanReg) ||
+          (cleanEmail && s.studentEmail.trim().toLowerCase() === cleanEmail))
+    );
+
+    if (alreadySubmitted) {
+      showToast('This program has already been submitted and is now read-only.', 'warn');
+      return;
+    }
+
+    const officialSub: Submission = {
+      ...submission,
+      entryType: 'SUBMIT',
+    };
+
+    setSubmissions((prev) => [officialSub, ...prev]);
 
     if (sessionViolations.length > 0) {
       setViolations((prev) => [...sessionViolations, ...prev]);
@@ -691,7 +734,7 @@ export default function App() {
 
     setStudents((prev) =>
       prev.map((s) => {
-        if (s.regNo === submission.regNo) {
+        if (s.regNo === officialSub.regNo) {
           return {
             ...s,
             submissionsCount: (s.submissionsCount || 0) + 1,
@@ -703,15 +746,15 @@ export default function App() {
     );
 
     showToast(
-      `Submission recorded! Status: ${submission.status} (${submission.score}/100).`,
-      submission.score === 100 ? 'success' : 'warn'
+      `Submission recorded & locked! Status: ${officialSub.status} (${officialSub.score}/100).`,
+      officialSub.score === 100 ? 'success' : 'warn'
     );
 
     // Sync submission and proctoring violations to Google Sheet if configured in .env
     if (settings.googleSheetsUrl) {
       const synced = await SheetService.saveSubmission(
         settings.googleSheetsUrl,
-        submission,
+        officialSub,
         sessionViolations
       );
       if (synced) {
@@ -932,6 +975,7 @@ export default function App() {
                 evaluations={evaluations}
                 examConfig={examConfig}
                 onSubmitCode={handleSubmitCode}
+                onLogRun={handleLogRun}
                 onSubmitLabRecord={handleSubmitLabRecord}
                 settings={settings}
                 isLoadingFromSheet={isInitialSheetSync}

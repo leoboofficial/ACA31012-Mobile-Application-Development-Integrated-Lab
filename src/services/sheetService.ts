@@ -282,6 +282,9 @@ export class SheetService {
         exerciseId: submission.exerciseId,
         exerciseTitle: submission.exerciseTitle || '',
         assessmentType: submission.assessmentType || 'LAB',
+        entryType:
+          submission.entryType ||
+          (String(submission.status || '').toUpperCase().startsWith('RUN') ? 'RUN' : 'SUBMIT'),
         status: submission.status,
         score: submission.score,
         sourceCode: submission.code,
@@ -492,12 +495,19 @@ export class SheetService {
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
-          return data.map((item: any) => ({
-            ...item,
-            assessmentType: (String(item.assessmentType || 'LAB').trim().toUpperCase() === 'ESE'
-              ? 'ESE'
-              : 'LAB') as AssessmentType,
-          }));
+          return data.map((item: any) => {
+            const rawEntry = String(item.entryType || '').trim().toUpperCase();
+            const rawStatus = String(item.status || '').trim().toUpperCase();
+            const entryType: 'SUBMIT' | 'RUN' =
+              rawEntry === 'RUN' || rawStatus.startsWith('RUN') ? 'RUN' : 'SUBMIT';
+            return {
+              ...item,
+              assessmentType: (String(item.assessmentType || 'LAB').trim().toUpperCase() === 'ESE'
+                ? 'ESE'
+                : 'LAB') as AssessmentType,
+              entryType,
+            };
+          });
         }
       }
     } catch (err) {

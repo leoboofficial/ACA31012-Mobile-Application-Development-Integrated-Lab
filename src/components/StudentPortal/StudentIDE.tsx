@@ -23,17 +23,21 @@ import {
   Smartphone,
   Plus,
   X,
+  Lock,
 } from 'lucide-react';
 import { AndroidRunnerService } from '../../services/androidRunner';
 import { SheetService } from '../../services/sheetService';
 import { getOrCreateDeviceId, getSavedPersonalEmail } from '../../utils/deviceAudit';
 import { parseAndroidFiles, serializeAndroidFiles } from '../../utils/androidProject';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 import { AndroidEmulator } from './AndroidEmulator';
 
 interface StudentIDEProps {
   currentUser: User;
   exercises: Exercise[];
+  submissions?: Submission[];
   onSubmitCode: (submission: Submission, localViolations: Violation[]) => void;
+  onLogRun?: (runEntry: Submission, localViolations: Violation[]) => void;
   settings: SystemSettings;
   preselectedExerciseId?: string | null;
 }
@@ -89,7 +93,9 @@ const getStarterCode = (ex?: Exercise): string =>
 export const StudentIDE: React.FC<StudentIDEProps> = ({
   currentUser,
   exercises,
+  submissions = [],
   onSubmitCode,
+  onLogRun,
   settings,
   preselectedExerciseId,
 }) => {
@@ -194,10 +200,26 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     }
   };
 
+  const matchesCurrentStudent = (sub: Submission): boolean => {
+    const subReg = (sub.regNo || '').trim().toUpperCase();
+    const userReg = (currentUser.regNo || '').trim().toUpperCase();
+    const subEmail = (sub.studentEmail || '').trim().toLowerCase();
+    const userEmail = (currentUser.email || '').trim().toLowerCase();
+    return Boolean((userReg && subReg === userReg) || (userEmail && subEmail === userEmail));
+  };
+
+  const getOfficialSubmissionForEx = (exId?: string): Submission | undefined => {
+    if (!exId) return undefined;
+    return submissions.find(
+      (s) => isOfficialSubmission(s) && s.exerciseId === exId && matchesCurrentStudent(s)
+    );
+  };
+
   const initialEx =
     (preselectedExerciseId && exercises.find((e) => e.id === preselectedExerciseId)) ||
     activeExercises[0] ||
     exercises[0];
+  const initialOfficialSub = getOfficialSubmissionForEx(initialEx?.id);
 
   const [selectedEx, setSelectedEx] = useState<Exercise | undefined>(initialEx);
 
@@ -227,6 +249,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
 
   const [code, setCode] = useState<string>(() => {
     if (!initialEx) return DEFAULT_STARTER_CODE;
+    if (initialOfficialSub?.code) return initialOfficialSub.code;
     const stored = readStoredDraft(initialEx.id);
     return stored ? stored.code : getStarterCode(initialEx);
   });
@@ -235,7 +258,9 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publicTestResult, setPublicTestResult] = useState<ExecutionResult | null>(null);
   const [privateTestResult, setPrivateTestResult] = useState<ExecutionResult | null>(null);
-  const [officialStatus, setOfficialStatus] = useState<string | null>(null);
+  const [officialStatus, setOfficialStatus] = useState<string | null>(
+    initialOfficialSub?.status ?? null
+  );
   const [activeConsoleTab, setActiveConsoleTab] = useState<'tests' | 'output' | 'violations'>('tests');
 
   const [useCustomInput, setUseCustomInput] = useState(false);
@@ -436,6 +461,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     cloudDrafts.forEach((cd) => {
       const ex = exercises.find((e) => e.id === cd.exerciseId);
       if (!ex) return;
+      if (getOfficialSubmissionForEx(cd.exerciseId)) return;
 
       lastCloudCodeRef.current[cd.exerciseId] = cd.code;
       const local = readStoredDraft(cd.exerciseId);
@@ -494,9 +520,25 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     }
   }, [preselectedExerciseId, exercises]);
 
-  // Fast local auto-save (300ms) for instant tab/program toggle reliability
+  const officialSubmission = getOfficialSubmissionForEx(selectedEx?.id);
+  const isSubmittedReadOnly = Boolean(officialSubmission);
+
+  // Sync editor to locked submitted code whenever official submissions load or active exercise changes
   useEffect(() => {
     if (!selectedEx) return;
+    const sub = getOfficialSubmissionForEx(selectedEx.id);
+    if (!sub) return;
+    if (sub.code && sub.code !== latestCodeRef.current) {
+      setCode(sub.code);
+      draftsByExRef.current = { ...draftsByExRef.current, [selectedEx.id]: sub.code };
+      setDraftsByEx((prev) => ({ ...prev, [selectedEx.id]: sub.code }));
+    }
+    setOfficialStatus(sub.status);
+  }, [submissions, selectedEx?.id, currentUser.regNo, currentUser.email]);
+
+  // Fast local auto-save (300ms) for instant tab/program toggle reliability
+  useEffect(() => {
+    if (!selectedEx || isSubmittedReadOnly) return;
     const exId = selectedEx.id;
     const starter = getStarterCode(selectedEx);
     const hasExistingDraft = Boolean(savedTimeByExRef.current[exId] || readStoredDraft(exId));
@@ -513,11 +555,11 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [code, selectedEx?.id]);
+  }, [code, selectedEx?.id, isSubmittedReadOnly]);
 
   // Background Google Sheet cloud auto-save after 5s of typing inactivity when modified from last cloud snapshot
   useEffect(() => {
-    if (!selectedEx) return;
+    if (!selectedEx || isSubmittedReadOnly) return;
     const exId = selectedEx.id;
     if (!hasUserEditedRef.current[exId]) return;
     const starter = getStarterCode(selectedEx);
@@ -529,13 +571,13 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     }, 5000);
 
     return () => clearTimeout(cloudTimer);
-  }, [code, selectedEx?.id]);
+  }, [code, selectedEx?.id, isSubmittedReadOnly]);
 
   // Flush any pending unsaved code immediately on page refresh/hide/unmount (+ sendBeacon to Google Sheets)
   useEffect(() => {
     const flushCurrentDraft = () => {
       const cur = selectedExRef.current;
-      if (!cur) return;
+      if (!cur || getOfficialSubmissionForEx(cur.id)) return;
       const latest = latestCodeRef.current;
       const starter = getStarterCode(cur);
       const hadDraft = Boolean(savedTimeByExRef.current[cur.id] || readStoredDraft(cur.id));
@@ -595,7 +637,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   // Helper to switch between programs cleanly and sync modified code to Google Sheets in background
   const handleSelectExercise = (targetEx: Exercise) => {
     const current = selectedExRef.current;
-    if (current && current.id !== targetEx.id) {
+    if (current && current.id !== targetEx.id && !getOfficialSubmissionForEx(current.id)) {
       const currentCode = latestCodeRef.current;
       const starter = getStarterCode(current);
       const hadDraft = Boolean(savedTimeByExRef.current[current.id] || readStoredDraft(current.id));
@@ -615,8 +657,13 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
       }
     }
 
+    const targetOfficial = getOfficialSubmissionForEx(targetEx.id);
     const stored = readStoredDraft(targetEx.id);
-    const nextCode = draftsByExRef.current[targetEx.id] ?? stored?.code ?? getStarterCode(targetEx);
+    const nextCode =
+      targetOfficial?.code ??
+      draftsByExRef.current[targetEx.id] ??
+      stored?.code ??
+      getStarterCode(targetEx);
     const cachedResults = resultsByEx[targetEx.id];
 
     setSelectedEx(targetEx);
@@ -624,7 +671,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     setActiveFileIndex(0);
     setPublicTestResult(cachedResults?.publicTestResult ?? null);
     setPrivateTestResult(cachedResults?.privateTestResult ?? null);
-    setOfficialStatus(cachedResults?.officialStatus ?? null);
+    setOfficialStatus(targetOfficial?.status ?? cachedResults?.officialStatus ?? null);
     setCustomOutputText(cachedResults?.consoleOutput ?? '');
     setConsoleIsError(Boolean(cachedResults?.consoleIsError));
     setConfirmReset(false);
@@ -632,6 +679,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   };
 
   const handleCodeChange = (newCode: string) => {
+    if (isSubmittedReadOnly) return;
     setCode(newCode);
     if (selectedEx) {
       hasUserEditedRef.current[selectedEx.id] = true;
@@ -645,6 +693,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   const activeFile = projectFiles[safeFileIndex] || projectFiles[0];
 
   const handleActiveFileContentChange = (nextFileContent: string) => {
+    if (isSubmittedReadOnly) return;
     const updatedFiles = projectFiles.map((f, idx) =>
       idx === safeFileIndex ? { ...f, content: nextFileContent } : f
     );
@@ -652,6 +701,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   };
 
   const handleAddProjectFile = () => {
+    if (isSubmittedReadOnly) return;
     const cleanName = newFileName.trim();
     if (!cleanName) return;
     if (projectFiles.some((f) => f.name.toLowerCase() === cleanName.toLowerCase())) {
@@ -674,14 +724,14 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   };
 
   const handleRemoveProjectFile = (idxToRemove: number) => {
-    if (projectFiles.length <= 1) return;
+    if (isSubmittedReadOnly || projectFiles.length <= 1) return;
     const nextFiles = projectFiles.filter((_, idx) => idx !== idxToRemove);
     handleCodeChange(serializeAndroidFiles(nextFiles));
     setActiveFileIndex((prev) => Math.max(0, Math.min(prev, nextFiles.length - 1)));
   };
 
   const handleManualSaveDraft = async () => {
-    if (!selectedEx) return;
+    if (!selectedEx || isSubmittedReadOnly) return;
     const exId = selectedEx.id;
     const currentCode = latestCodeRef.current;
 
@@ -729,6 +779,10 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   }, [selectedEx, currentUser, settings]);
 
   const handleCodePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (isSubmittedReadOnly) {
+      e.preventDefault();
+      return;
+    }
     if (settings.blockCopyPaste) {
       e.preventDefault();
       const pastedData = e.clipboardData.getData('text');
@@ -764,7 +818,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   };
 
   const handleRunPublic = async () => {
-    if (selectedEx) {
+    if (selectedEx && !isSubmittedReadOnly) {
       const { ok, savedAt } = writeStoredDraft(selectedEx.id, latestCodeRef.current);
       if (ok) {
         savedTimeByExRef.current = { ...savedTimeByExRef.current, [selectedEx.id]: savedAt };
@@ -794,6 +848,38 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
             consoleIsError: Boolean(res.isError),
           },
         }));
+
+        if (!isSubmittedReadOnly && onLogRun) {
+          const runStatus: Submission['status'] = res.isTimeout
+            ? 'RUN — TIME LIMIT EXCEEDED'
+            : res.isError
+            ? 'RUN — COMPILATION ERROR'
+            : 'RUN — PASSED';
+          onLogRun(
+            {
+              id: 'RUN_' + Date.now(),
+              timestamp: new Date().toLocaleTimeString(),
+              studentEmail: currentUser.email,
+              personalEmail: currentUser.personalEmail || getSavedPersonalEmail() || '',
+              deviceId: currentUser.deviceId || getOrCreateDeviceId(),
+              multiStudentAlert: currentUser.multiStudentAlert || '',
+              regNo: currentUser.regNo || '',
+              studentName: currentUser.name,
+              exerciseId: selectedEx.id,
+              exerciseTitle: selectedEx.title,
+              assessmentType: selectedEx.assessmentType || 'LAB',
+              code,
+              entryType: 'RUN',
+              status: runStatus,
+              publicPassed: !res.isError && !res.isTimeout,
+              privatePassed: false,
+              publicLog: `Custom Input Run:\n${outputMsg}`,
+              privateLog: 'Run Attempt (Custom Input — View Only)',
+              score: !res.isError && !res.isTimeout ? 100 : 0,
+            },
+            localViolations
+          );
+        }
       }
       setIsRunningPublic(false);
       return;
@@ -820,16 +906,51 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
       [selectedEx.id]: {
         publicTestResult: result,
         privateTestResult: prev[selectedEx.id]?.privateTestResult ?? null,
-        officialStatus: prev[selectedEx.id]?.officialStatus ?? null,
+        officialStatus: prev[selectedEx.id]?.officialStatus ?? officialStatus,
         consoleOutput: consoleMsg,
         consoleIsError: Boolean(result.isError),
       },
     }));
+
+    if (!isSubmittedReadOnly && onLogRun) {
+      const runStatus: Submission['status'] = result.isTimeout
+        ? 'RUN — TIME LIMIT EXCEEDED'
+        : result.isError
+        ? 'RUN — COMPILATION ERROR'
+        : result.passed
+        ? 'RUN — PASSED'
+        : 'RUN — FAILED';
+      onLogRun(
+        {
+          id: 'RUN_' + Date.now(),
+          timestamp: new Date().toLocaleTimeString(),
+          studentEmail: currentUser.email,
+          personalEmail: currentUser.personalEmail || getSavedPersonalEmail() || '',
+          deviceId: currentUser.deviceId || getOrCreateDeviceId(),
+          multiStudentAlert: currentUser.multiStudentAlert || '',
+          regNo: currentUser.regNo || '',
+          studentName: currentUser.name,
+          exerciseId: selectedEx.id,
+          exerciseTitle: selectedEx.title,
+          assessmentType: selectedEx.assessmentType || 'LAB',
+          code,
+          entryType: 'RUN',
+          status: runStatus,
+          publicPassed: result.passed,
+          privatePassed: false,
+          publicLog: result.log,
+          privateLog: 'Run Attempt (Public Tests Only — View Only)',
+          score: result.passed ? 100 : 0,
+        },
+        localViolations
+      );
+    }
+
     setIsRunningPublic(false);
   };
 
   const handleSubmitCode = async () => {
-    if (!selectedEx) return;
+    if (!selectedEx || isSubmittedReadOnly || isSubmitting) return;
 
     const { ok, savedAt } = writeStoredDraft(selectedEx.id, latestCodeRef.current);
     if (ok) {
@@ -899,6 +1020,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
       exerciseId: selectedEx.id,
       exerciseTitle: selectedEx.title,
       assessmentType: selectedEx.assessmentType || 'LAB',
+      entryType: 'SUBMIT',
       code,
       status,
       publicPassed: pubRes.passed,
@@ -913,6 +1035,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   };
 
   const handleResetBoilerplate = () => {
+    if (isSubmittedReadOnly) return;
     if (!confirmReset) {
       setConfirmReset(true);
       setTimeout(() => setConfirmReset(false), 3000);
@@ -1062,8 +1185,12 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 exercises.map((ex, idx) => {
                   const isSelected = selectedEx?.id === ex.id;
                   const exResult = resultsByEx[ex.id];
+                  const exOfficial = getOfficialSubmissionForEx(ex.id);
                   const hasDraft = Boolean(savedTimeByEx[ex.id]);
-                  const isPassed = exResult?.officialStatus === 'ALL TEST CASES PASSED' || exResult?.publicTestResult?.passed;
+                  const isPassed =
+                    exOfficial?.status === 'ALL TEST CASES PASSED' ||
+                    exResult?.officialStatus === 'ALL TEST CASES PASSED' ||
+                    exResult?.publicTestResult?.passed;
                   return (
                     <button
                       key={ex.id}
@@ -1084,9 +1211,13 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {isPassed ? (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            PASS
+                        {exOfficial ? (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 inline-flex items-center gap-0.5">
+                            <Lock className="w-2.5 h-2.5" /> SUBMITTED
+                          </span>
+                        ) : isPassed ? (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            RUN PASS
                           </span>
                         ) : hasDraft ? (
                           <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 border border-indigo-200">
@@ -1178,11 +1309,15 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                     }}
                     className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:border-indigo-500 max-w-xs truncate"
                   >
-                    {exercises.map((ex, idx) => (
-                      <option key={ex.id} value={ex.id}>
-                        Q{idx + 1}: {ex.title} ({ex.id}){savedTimeByEx[ex.id] ? ' [Saved]' : ''}
-                      </option>
-                    ))}
+                    {exercises.map((ex, idx) => {
+                      const isSub = Boolean(getOfficialSubmissionForEx(ex.id));
+                      return (
+                        <option key={ex.id} value={ex.id}>
+                          Q{idx + 1}: {ex.title} ({ex.id})
+                          {isSub ? ' [Submitted - Read Only]' : savedTimeByEx[ex.id] ? ' [Saved]' : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
@@ -1255,15 +1390,19 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 <button
                   type="button"
                   onClick={handleManualSaveDraft}
-                  disabled={!selectedEx || isSavingDraft}
-                  className={`px-2.5 py-1 text-xs rounded-lg font-semibold transition border flex items-center gap-1 disabled:opacity-60 ${
+                  disabled={!selectedEx || isSavingDraft || isSubmittedReadOnly}
+                  className={`px-2.5 py-1 text-xs rounded-lg font-semibold transition border flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed ${
                     justSaved === 'cloud'
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                       : justSaved === 'local'
                       ? 'bg-amber-50 text-amber-800 border-amber-300'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
                   }`}
-                  title="Save current code draft to Google Sheet so you can resume from any college or home computer"
+                  title={
+                    isSubmittedReadOnly
+                      ? 'Submission locked — code is read-only'
+                      : 'Save current code draft to Google Sheet so you can resume from any college or home computer'
+                  }
                 >
                   {isSavingDraft ? (
                     <RefreshCw className="w-3.5 h-3.5 text-indigo-600 animate-spin" />
@@ -1296,12 +1435,13 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 <button
                   type="button"
                   onClick={handleResetBoilerplate}
-                  className={`px-2.5 py-1 text-xs rounded-lg transition flex items-center gap-1 border ${
+                  disabled={isSubmittedReadOnly}
+                  className={`px-2.5 py-1 text-xs rounded-lg transition flex items-center gap-1 border disabled:opacity-40 disabled:cursor-not-allowed ${
                     confirmReset
                       ? 'bg-rose-50 text-rose-700 border-rose-300 font-semibold'
                       : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-200/60'
                   }`}
-                  title="Reset all project files to starter boilerplate"
+                  title={isSubmittedReadOnly ? 'Locked after final submission' : 'Reset all project files to starter boilerplate'}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>{confirmReset ? 'Confirm Reset?' : 'Reset'}</span>
@@ -1318,14 +1458,46 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 <button
                   type="button"
                   onClick={handleSubmitCode}
-                  disabled={isSubmitting || isRunningPublic}
-                  className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-50"
+                  disabled={isSubmitting || isRunningPublic || isSubmittedReadOnly}
+                  className={`px-4 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition ${
+                    isSubmittedReadOnly
+                      ? 'bg-slate-200 text-slate-600 border border-slate-300 cursor-not-allowed'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50'
+                  }`}
+                  title={
+                    isSubmittedReadOnly
+                      ? 'Submitted once — further edits and re-submissions are locked'
+                      : 'Submit your final code once for faculty evaluation (locks editor read-only)'
+                  }
                 >
-                  <Send className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-pulse' : ''}`} />
-                  <span>{isSubmitting ? 'Evaluating...' : 'Submit Code'}</span>
+                  {isSubmittedReadOnly ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Submitted (Read-Only)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className={`w-3.5 h-3.5 ${isSubmitting ? 'animate-pulse' : ''}`} />
+                      <span>{isSubmitting ? 'Evaluating...' : 'Submit Code'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
+
+            {isSubmittedReadOnly && officialSubmission && (
+              <div className="bg-emerald-50 border-b border-emerald-200 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>
+                    Official Submission Locked ({officialSubmission.status} • Score: {officialSubmission.score}/100) — Code is now Read-Only and queued for faculty evaluation.
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-emerald-700">
+                  Submitted: {officialSubmission.timestamp}
+                </span>
+              </div>
+            )}
 
             {/* Android Studio Multi-File Tabs */}
             <div className="bg-slate-100 border-b border-slate-200 px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
@@ -1356,7 +1528,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                       </span>
                       <span>{file.name}</span>
                     </button>
-                    {projectFiles.length > 1 && idx > 0 && (
+                    {!isSubmittedReadOnly && projectFiles.length > 1 && idx > 0 && (
                       <button
                         type="button"
                         onClick={() => handleRemoveProjectFile(idx)}
@@ -1370,7 +1542,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 );
               })}
 
-              {showNewFileInput ? (
+              {!isSubmittedReadOnly && (showNewFileInput ? (
                 <div className="flex items-center gap-1 shrink-0 ml-1">
                   <input
                     type="text"
@@ -1418,7 +1590,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add File</span>
                 </button>
-              )}
+              ))}
             </div>
 
             {/* Split Editor + Live Android Emulator */}
@@ -1428,10 +1600,15 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                   value={activeFile?.content ?? code}
                   onChange={(e) => handleActiveFileContentChange(e.target.value)}
                   onPaste={handleCodePaste}
+                  readOnly={isSubmittedReadOnly}
                   rows={22}
                   spellCheck={false}
                   placeholder="Edit active Android XML layout or Java/Kotlin Activity/Fragment code..."
-                  className="w-full h-full min-h-[420px] bg-slate-50/30 focus:bg-white text-slate-900 p-4 font-mono text-xs leading-relaxed focus:outline-none resize-y selection:bg-indigo-600 selection:text-white border-none transition"
+                  className={`w-full h-full min-h-[420px] p-4 font-mono text-xs leading-relaxed focus:outline-none resize-y selection:bg-indigo-600 selection:text-white border-none transition ${
+                    isSubmittedReadOnly
+                      ? 'bg-slate-100/90 text-slate-700 cursor-not-allowed'
+                      : 'bg-slate-50/30 focus:bg-white text-slate-900'
+                  }`}
                   style={{ tabSize: 4 }}
                 />
               </div>

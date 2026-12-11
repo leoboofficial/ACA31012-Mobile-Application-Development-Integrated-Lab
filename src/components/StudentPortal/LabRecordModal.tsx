@@ -31,6 +31,7 @@ import {
   removeEmulatorScreenshot,
   saveEmulatorScreenshot,
 } from '../../utils/emulatorScreenshots';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 
 interface LabRecordModalProps {
   isOpen: boolean;
@@ -273,10 +274,11 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Build records for exercises
+  // Build records for exercises (only official submitted code counts toward record PDF)
   const allExerciseRecords = exercises.map((ex, index) => {
     const studentSubs: Submission[] = submissions.filter(
       (s) =>
+        isOfficialSubmission(s) &&
         s.exerciseId === ex.id &&
         ((currentUser.regNo && s.regNo.trim().toUpperCase() === currentUser.regNo.trim().toUpperCase()) ||
           (currentUser.email && s.studentEmail.toLowerCase() === currentUser.email.toLowerCase()))
@@ -373,10 +375,25 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
   });
 
   const completedOnlyRecords = allExerciseRecords.filter((r) => r.hasSubmission);
-  const exerciseRecords =
-    !isFacultyPreview && showOnlyCompleted && completedOnlyRecords.length > 0
-      ? completedOnlyRecords.map((item, idx) => ({ ...item, index: idx + 1, pageNo: 4 + idx }))
-      : allExerciseRecords;
+  const exerciseRecords = (
+    showOnlyCompleted || isFacultyPreview ? completedOnlyRecords : allExerciseRecords
+  ).map((item, idx) => ({ ...item, index: idx + 1, pageNo: 4 + idx }));
+
+  const evalDisplayTotal = (() => {
+    if (activeRubrics) {
+      return activeRubrics.total ?? activeRubrics.totalMarks ?? 0;
+    }
+    if (evaluation?.dynamicScores) {
+      return Object.values(evaluation.dynamicScores).reduce((sum, val) => sum + (Number(val) || 0), 0);
+    }
+    return 0;
+  })();
+  const evalMaxTotal = evaluation?.maxTotalMarks || 10;
+  const hasEvaluationMarks = Boolean(
+    isApproved ||
+      activeRubrics ||
+      (evaluation?.dynamicScores && Object.keys(evaluation.dynamicScores).length > 0)
+  );
 
   const handlePrint = () => {
     window.print();
@@ -663,7 +680,7 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
               <div className="px-3.5 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
-                  You have not submitted any exercise code yet. Previewing scheduled template exercises below — complete and submit exercises in the IDE to include your solutions.
+                  No exercises submitted yet. Only submitted and evaluated programs appear in the official Lab Record PDF — click <strong>Submit Code</strong> in the Student IDE first.
                 </span>
               </div>
             )}
@@ -929,8 +946,13 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                   <button
                     type="button"
                     onClick={handleSubmitToFaculty}
-                    disabled={isSubmittingToFaculty || !onSubmitRecordToFaculty}
+                    disabled={isSubmittingToFaculty || !onSubmitRecordToFaculty || completedOnlyRecords.length === 0}
                     className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-2 shadow-sm transition disabled:opacity-50"
+                    title={
+                      completedOnlyRecords.length === 0
+                        ? 'Submit at least one exercise in the IDE before sending your Lab Record to Faculty'
+                        : 'Submit Lab Record for faculty evaluation'
+                    }
                   >
                     {isSubmittingToFaculty ? (
                       <>
@@ -1298,13 +1320,63 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                           <td className="border border-slate-900 p-2 font-mono print:border-black text-center">
                             {item.pageNo}
                           </td>
-                          <td className="border border-slate-900 p-2 print:border-black"></td>
+                          <td className="border border-slate-900 p-1.5 print:border-black text-center">
+                            {isApproved ? (
+                              <div className="text-[9.5px] font-bold leading-tight text-emerald-900 print:text-black">
+                                Verified
+                                <div className="font-normal text-[8.5px]">
+                                  {evaluation?.evaluatedBy || facultyName}
+                                </div>
+                              </div>
+                            ) : hasEvaluationMarks ? (
+                              <span className="text-[9px] font-semibold text-amber-800 print:text-black">
+                                Evaluated
+                              </span>
+                            ) : (
+                              ''
+                            )}
+                          </td>
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
               </div>
+
+              {(hasEvaluationMarks || isApproved) && (
+                <div className="mt-6 border border-slate-900 print:border-black rounded-lg p-4 text-xs space-y-2 bg-slate-50/70 print:bg-white">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 print:border-black pb-1.5">
+                    <span className="font-bold uppercase tracking-wider text-slate-900 print:text-black">
+                      Faculty Evaluation &amp; Approval Record
+                    </span>
+                    <span className="font-bold font-mono text-slate-900 print:text-black">
+                      Total Marks: {evalDisplayTotal} / {evalMaxTotal} •{' '}
+                      {isApproved ? 'EVALUATED & APPROVED' : 'EVALUATED (PENDING APPROVAL)'}
+                    </span>
+                  </div>
+                  {evaluation?.dynamicScores && Object.keys(evaluation.dynamicScores).length > 0 && (
+                    <div className="flex flex-wrap gap-3 text-[11px] font-mono text-slate-800 print:text-black">
+                      {Object.entries(evaluation.dynamicScores).map(([key, val]) => (
+                        <span key={key}>
+                          <strong>{key}:</strong> {val}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-800 print:text-black">
+                    <span>
+                      <strong>Remarks:</strong>{' '}
+                      {evaluation?.facultyRemarks || 'Evaluated and verified against submitted lab exercises.'}
+                    </span>
+                    <span>
+                      <strong>Verified By:</strong> {evaluation?.evaluatedBy || facultyName}
+                      {evaluation?.evaluatedAt
+                        ? ` (${new Date(evaluation.evaluatedAt).toLocaleDateString('en-GB')})`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              )}
 
             </div>
 
@@ -1390,7 +1462,10 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                     {/* Experiment Top Bar */}
                     <div className="flex items-center justify-between border-b border-slate-900 pb-2 text-xs font-bold print:border-black">
                       <span>Date: {item.date}</span>
-                      <span>Experiment #{item.index}</span>
+                      <span>
+                        Experiment #{item.index} • Score: {item.score}/100
+                        {isApproved ? ' • Evaluated & Approved' : ' • Submitted'}
+                      </span>
                     </div>
 
                     {/* Title */}
@@ -1543,10 +1618,15 @@ export const LabRecordModal: React.FC<LabRecordModalProps> = ({
                   </div>
 
                   {/* Bottom Signature Line */}
-                  <div className="pt-4 flex items-center justify-between text-xs font-bold print:text-black">
+                  <div className="pt-4 flex items-end justify-between text-xs font-bold print:text-black">
                     <div>Page {item.pageNo}</div>
                     <div className="text-right">
-                      <span className="inline-block w-40 border-b border-slate-900 mr-2 print:border-black"></span>
+                      {isApproved && (
+                        <div className="text-[10px] font-semibold text-emerald-900 print:text-black mb-0.5">
+                          Verified by {evaluation?.evaluatedBy || facultyName} ({evalDisplayTotal}/{evalMaxTotal})
+                        </div>
+                      )}
+                      <span className="inline-block w-44 border-b border-slate-900 mr-2 print:border-black"></span>
                       <span>Staff Signature</span>
                     </div>
                   </div>

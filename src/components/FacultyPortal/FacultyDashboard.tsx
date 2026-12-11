@@ -28,6 +28,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { ExportResultsModal } from './ExportResultsModal';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 
 interface FacultyDashboardProps {
   currentUser: User;
@@ -73,26 +74,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
   const [eseTitleDraft, setEseTitleDraft] = useState(examConfig.eseTitle || 'End Semester Practical Examination');
   const [togglingEse, setTogglingEse] = useState(false);
 
-  // Section & Batch Scoping (defaults to faculty's assigned section/batch or ALL)
-  const [selectedSection, setSelectedSection] = useState<string>(
-    currentUser.section && currentUser.section !== 'ALL' ? currentUser.section.trim().toUpperCase() : 'ALL'
-  );
-  const [selectedBatch, setSelectedBatch] = useState<string>(
-    currentUser.batch && currentUser.batch !== 'ALL' ? currentUser.batch.trim().toUpperCase() : 'ALL'
-  );
-
-  React.useEffect(() => {
-    setSelectedSection(
-      currentUser.section && currentUser.section.trim().toUpperCase() !== 'ALL'
-        ? currentUser.section.trim().toUpperCase()
-        : 'ALL'
-    );
-    setSelectedBatch(
-      currentUser.batch && currentUser.batch.trim().toUpperCase() !== 'ALL'
-        ? currentUser.batch.trim().toUpperCase()
-        : 'ALL'
-    );
-  }, [currentUser.email, currentUser.section, currentUser.batch]);
+  // Strict Section & Batch Scoping locked to faculty's assigned section and batch
+  const assignedSection =
+    currentUser.section && currentUser.section.trim().toUpperCase() !== 'ALL'
+      ? currentUser.section.trim().toUpperCase()
+      : 'ALL';
+  const assignedBatch =
+    currentUser.batch && currentUser.batch.trim().toUpperCase() !== 'ALL'
+      ? currentUser.batch.trim().toUpperCase()
+      : 'ALL';
 
   React.useEffect(() => {
     setEseTitleDraft(examConfig.eseTitle || 'End Semester Practical Examination');
@@ -124,42 +114,85 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
     }
   };
 
-  // Scoped datasets based on selected section and batch
+  // Strictly scoped datasets matching only the faculty's assigned section & batch
   const scopedStudents = React.useMemo(() => {
     return students.filter((stu) => {
-      if (selectedSection !== 'ALL') {
+      if (assignedSection !== 'ALL') {
         const s = (stu.section || 'ALL').trim().toUpperCase();
-        if (s !== 'ALL' && s !== selectedSection) return false;
+        if (s !== 'ALL' && s !== assignedSection) return false;
       }
-      if (selectedBatch !== 'ALL') {
+      if (assignedBatch !== 'ALL') {
         const b = (stu.batch || 'ALL').trim().toUpperCase();
-        if (b !== 'ALL' && b !== selectedBatch) return false;
+        if (b !== 'ALL' && b !== assignedBatch) return false;
       }
       return true;
     });
-  }, [students, selectedSection, selectedBatch]);
+  }, [students, assignedSection, assignedBatch]);
+
+  const scopedExercises = React.useMemo(() => {
+    return exercises.filter((ex) => {
+      if (assignedSection !== 'ALL') {
+        const s = (ex.section || 'ALL').trim().toUpperCase();
+        if (s !== 'ALL' && s !== assignedSection) return false;
+      }
+      if (assignedBatch !== 'ALL') {
+        const b = (ex.batch || 'ALL').trim().toUpperCase();
+        if (b !== 'ALL' && b !== assignedBatch) return false;
+      }
+      return true;
+    });
+  }, [exercises, assignedSection, assignedBatch]);
 
   const scopedStudentRegs = React.useMemo(() => {
     return new Set(scopedStudents.map((s) => s.regNo.trim().toUpperCase()));
   }, [scopedStudents]);
 
+  const scopedStudentEmails = React.useMemo(() => {
+    return new Set(scopedStudents.map((s) => s.email.trim().toLowerCase()).filter(Boolean));
+  }, [scopedStudents]);
+
+  const scopedExerciseIds = React.useMemo(() => {
+    return new Set(scopedExercises.map((ex) => ex.id));
+  }, [scopedExercises]);
+
+  const matchesAssignedStudent = React.useCallback(
+    (regNo?: string, email?: string) => {
+      if (assignedSection === 'ALL' && assignedBatch === 'ALL') return true;
+      const cleanReg = (regNo || '').trim().toUpperCase();
+      const cleanEmail = (email || '').trim().toLowerCase();
+      return (cleanReg && scopedStudentRegs.has(cleanReg)) || (cleanEmail && scopedStudentEmails.has(cleanEmail));
+    },
+    [assignedSection, assignedBatch, scopedStudentRegs, scopedStudentEmails]
+  );
+
   const scopedSubmissions = React.useMemo(() => {
-    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return submissions;
-    return submissions.filter((s) => scopedStudentRegs.has(s.regNo.trim().toUpperCase()));
-  }, [submissions, scopedStudentRegs, selectedSection, selectedBatch]);
+    return submissions.filter(
+      (s) =>
+        matchesAssignedStudent(s.regNo, s.studentEmail) &&
+        (exercises.length === 0 || scopedExerciseIds.has(s.exerciseId))
+    );
+  }, [submissions, matchesAssignedStudent, exercises.length, scopedExerciseIds]);
+
+  const scopedOfficialSubmissions = React.useMemo(
+    () => scopedSubmissions.filter(isOfficialSubmission),
+    [scopedSubmissions]
+  );
 
   const scopedEvaluations = React.useMemo(() => {
-    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return evaluations;
-    return evaluations.filter((e) => scopedStudentRegs.has((e.regNo || '').trim().toUpperCase()));
-  }, [evaluations, scopedStudentRegs, selectedSection, selectedBatch]);
+    if (assignedSection === 'ALL' && assignedBatch === 'ALL') return evaluations;
+    return evaluations.filter((e) => matchesAssignedStudent(e.regNo, e.studentEmail));
+  }, [evaluations, matchesAssignedStudent, assignedSection, assignedBatch]);
 
   const scopedViolations = React.useMemo(() => {
-    if (selectedSection === 'ALL' && selectedBatch === 'ALL') return violations;
-    return violations.filter((v) => scopedStudentRegs.has((v.regNo || '').trim().toUpperCase()));
-  }, [violations, scopedStudentRegs, selectedSection, selectedBatch]);
+    if (assignedSection === 'ALL' && assignedBatch === 'ALL') return violations;
+    return violations.filter((v) => matchesAssignedStudent(v.regNo, v.studentEmail));
+  }, [violations, matchesAssignedStudent, assignedSection, assignedBatch]);
 
-  const passedCount = scopedSubmissions.filter((s) => s.status === 'ALL TEST CASES PASSED').length;
-  const passRate = scopedSubmissions.length > 0 ? Math.round((passedCount / scopedSubmissions.length) * 100) : 0;
+  const passedCount = scopedOfficialSubmissions.filter((s) => s.status === 'ALL TEST CASES PASSED').length;
+  const passRate =
+    scopedOfficialSubmissions.length > 0
+      ? Math.round((passedCount / scopedOfficialSubmissions.length) * 100)
+      : 0;
   const highRiskViolations = scopedViolations.filter((v) => v.severity === 'high').length;
 
   const evalSummary = React.useMemo(() => {
@@ -179,12 +212,12 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
       }
     });
 
-    scopedSubmissions.forEach((s) => {
+    scopedOfficialSubmissions.forEach((s) => {
       const reg = (s.regNo || '').trim().toUpperCase();
       const mode =
         s.assessmentType === 'ESE'
           ? 'ESE'
-          : exercises.find((ex) => ex.id === s.exerciseId)?.assessmentType === 'ESE'
+          : scopedExercises.find((ex) => ex.id === s.exerciseId)?.assessmentType === 'ESE'
           ? 'ESE'
           : 'LAB';
       if (!reg) return;
@@ -196,7 +229,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
     });
 
     return { total: seen.size, approved, pending };
-  }, [scopedEvaluations, scopedSubmissions, exercises]);
+  }, [scopedEvaluations, scopedOfficialSubmissions, scopedExercises]);
 
   return (
     <div className="space-y-6">
@@ -211,44 +244,15 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               Schedule ACA31012 Mobile Application Development labs, monitor live anti-cheating signals, and audit Android XML &amp; Java/Kotlin submissions.
             </p>
 
-            {/* Assigned Section & Batch and Scope Filter */}
+            {/* Assigned Section & Batch Only */}
             <div className="flex items-center gap-2 mt-2.5 flex-wrap">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assigned:</span>
               <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
-                Section: {currentUser.section || 'ALL'}
+                Section: {assignedSection}
               </span>
               <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200">
-                Batch: {currentUser.batch || 'ALL'}
+                Batch: {assignedBatch}
               </span>
-
-              <div className="flex items-center gap-1.5 ml-2 pl-2.5 border-l border-slate-300 text-xs">
-                <span className="text-slate-500 font-semibold">Filter Scope:</span>
-                <select
-                  value={selectedSection}
-                  onChange={(e) => setSelectedSection(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                >
-                  <option value="ALL">All Sections</option>
-                  <option value="A">Section A</option>
-                  <option value="B">Section B</option>
-                  <option value="C">Section C</option>
-                  {selectedSection !== 'ALL' && !['A', 'B', 'C'].includes(selectedSection) && (
-                    <option value={selectedSection}>Section {selectedSection}</option>
-                  )}
-                </select>
-                <select
-                  value={selectedBatch}
-                  onChange={(e) => setSelectedBatch(e.target.value)}
-                  className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                >
-                  <option value="ALL">All Batches</option>
-                  <option value="A">Batch A</option>
-                  <option value="B">Batch B</option>
-                  {selectedBatch !== 'ALL' && !['A', 'B'].includes(selectedBatch) && (
-                    <option value={selectedBatch}>Batch {selectedBatch}</option>
-                  )}
-                </select>
-              </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -400,7 +404,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               <span>Scheduled Labs</span>
               <Calendar className="w-4 h-4 text-indigo-600" />
             </div>
-            <div className="text-2xl font-black text-slate-900">{exercises.length}</div>
+            <div className="text-2xl font-black text-slate-900">{scopedExercises.length}</div>
             <div className="text-[10px] text-indigo-600 font-semibold mt-0.5">Manage & Schedule &rarr;</div>
           </div>
 
@@ -416,7 +420,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               <span>Submissions</span>
               <FileCheck2 className="w-4 h-4 text-emerald-600" />
             </div>
-            <div className="text-2xl font-black text-slate-900">{submissions.length}</div>
+            <div className="text-2xl font-black text-slate-900">{scopedOfficialSubmissions.length}</div>
             <div className="text-[10px] text-emerald-600 font-semibold mt-0.5">Audit Code & Logs &rarr;</div>
           </div>
 
@@ -432,7 +436,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               <span>Cheating Flags</span>
               <ShieldAlert className="w-4 h-4 text-rose-600" />
             </div>
-            <div className="text-2xl font-black text-rose-600">{violations.length}</div>
+            <div className="text-2xl font-black text-rose-600">{scopedViolations.length}</div>
             <div className="text-[10px] text-rose-600 font-semibold mt-0.5">
               {highRiskViolations > 0 ? `${highRiskViolations} High Severity` : 'Review Incidents &rarr;'}
             </div>
@@ -478,7 +482,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
           }`}
         >
           <Calendar className="w-4 h-4" />
-          Exercises & Test Cases ({exercises.length})
+          Exercises & Test Cases ({scopedExercises.length})
         </button>
         <button
           onClick={() => setActiveSubTab('submissions')}
@@ -522,7 +526,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
             students={scopedStudents}
             submissions={scopedSubmissions}
             violations={scopedViolations}
-            exercises={exercises}
+            exercises={scopedExercises}
             evaluations={scopedEvaluations}
             loginAudit={loginAudit}
             currentUser={currentUser}
@@ -536,7 +540,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
         )}
         {activeSubTab === 'exercises' && (
           <ExerciseManager
-            exercises={exercises}
+            exercises={scopedExercises}
             onSaveExercise={onSaveExercise}
             onDeleteExercise={onDeleteExercise}
           />
@@ -544,7 +548,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
         {activeSubTab === 'submissions' && (
           <SubmissionsHub
             submissions={scopedSubmissions}
-            exercises={exercises}
+            exercises={scopedExercises}
             students={scopedStudents}
             violations={scopedViolations}
             loginAudit={loginAudit}
@@ -566,8 +570,8 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
       <ExportResultsModal
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
-        exercises={exercises}
-        submissions={scopedSubmissions}
+        exercises={scopedExercises}
+        submissions={scopedOfficialSubmissions}
         students={scopedStudents}
         violations={scopedViolations}
       />

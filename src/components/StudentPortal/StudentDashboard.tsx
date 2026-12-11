@@ -12,6 +12,7 @@ import {
 import { StudentIDE } from './StudentIDE';
 import { Printer, Award } from 'lucide-react';
 import { LabRecordModal } from './LabRecordModal';
+import { isOfficialSubmission } from '../../utils/submissionHelpers';
 
 interface StudentDashboardProps {
   currentUser: User;
@@ -22,6 +23,7 @@ interface StudentDashboardProps {
   evaluations?: StudentLabRecordSubmission[];
   examConfig?: ExamModeConfig;
   onSubmitCode: (submission: Submission, localViolations: Violation[]) => void;
+  onLogRun?: (runEntry: Submission, localViolations: Violation[]) => void;
   onSubmitLabRecord?: (record: StudentLabRecordSubmission) => void;
   settings: SystemSettings;
   isLoadingFromSheet?: boolean;
@@ -35,6 +37,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   evaluations = [],
   examConfig,
   onSubmitCode,
+  onLogRun,
   onSubmitLabRecord,
   settings,
   isLoadingFromSheet = false,
@@ -88,6 +91,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const currentStudentStats = useMemo(() => {
     const reg = (currentUser.regNo || '').trim().toUpperCase();
     const studentSubs = submissions.filter((s) => {
+      if (!isOfficialSubmission(s)) return false;
       const matchesUser =
         s.regNo.trim().toUpperCase() === reg ||
         s.studentEmail.toLowerCase() === currentUser.email.toLowerCase();
@@ -136,7 +140,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   );
 
   const labSubmissions = useMemo(
-    () => submissions.filter((s) => (s.assessmentType || 'LAB') !== 'ESE'),
+    () => submissions.filter((s) => isOfficialSubmission(s) && (s.assessmentType || 'LAB') !== 'ESE'),
     [submissions]
   );
 
@@ -271,7 +275,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <StudentIDE
             currentUser={currentUser}
             exercises={visibleExercises}
+            submissions={submissions}
             onSubmitCode={onSubmitCode}
+            onLogRun={onLogRun}
             settings={settings}
             preselectedExerciseId={selectedExerciseId}
           />
