@@ -248,7 +248,7 @@ function extractXmlMeta(xmlFiles) {
   return { ids, widgets };
 }
 
-function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta, extraRPackages = []) {
+function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta, extraRPackages = [], extraRefs = { ids: [], menus: [], drawables: [] }) {
   const write = (relPath, content) => {
     const full = path.join(workDir, relPath);
     fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -256,16 +256,38 @@ function writeAndroidShim(workDir, pkgName, xmlFiles, xmlMeta, extraRPackages = 
   };
 
   // Generate R.java inside user package (plus any explicitly imported *.R packages)
-  const idFields = Array.from(xmlMeta.ids.entries())
+  const mergedIds = new Map(xmlMeta.ids.entries());
+  let extraIdCounter = 0x7f081000;
+  for (const refId of extraRefs.ids || []) {
+    if (refId && !mergedIds.has(refId)) {
+      mergedIds.set(refId, extraIdCounter++);
+    }
+  }
+  const idFields = Array.from(mergedIds.entries())
     .map(([k, v]) => `        public static final int ${k.replace(/[^A-Za-z0-9_]/g, '_')} = ${v};`)
     .join('\n');
 
   const layoutNames = xmlFiles
+    .filter((f) => !/manifest/i.test(f.name) && !/menu/i.test(f.name))
     .map((f) => f.name.toLowerCase().replace(/\.xml$/, '').replace(/\(land\)/, '').replace(/[^a-z0-9_]/g, '_'))
     .filter(Boolean);
   const uniqueLayouts = Array.from(new Set(['activity_main', 'activity_second', 'fragment_input', 'fragment_result', ...layoutNames]));
   const layoutFields = uniqueLayouts
     .map((n, idx) => `        public static final int ${n} = ${0x7f0a0001 + idx};`)
+    .join('\n');
+
+  const menuXmlNames = xmlFiles
+    .filter((f) => /menu/i.test(f.name))
+    .map((f) => f.name.toLowerCase().replace(/\.xml$/, '').replace(/[^a-z0-9_]/g, '_'))
+    .filter(Boolean);
+  const uniqueMenus = Array.from(new Set(['main_menu', 'Main_Menu', 'my_menu', ...menuXmlNames, ...(extraRefs.menus || [])]));
+  const menuFields = uniqueMenus
+    .map((n, idx) => `        public static final int ${n.replace(/[^A-Za-z0-9_]/g, '_')} = ${0x7f0c0001 + idx};`)
+    .join('\n');
+
+  const uniqueDrawables = Array.from(new Set(['ic_launcher_foreground', 'ic_launcher_background', ...(extraRefs.drawables || [])]));
+  const drawableFields = uniqueDrawables
+    .map((n, idx) => `        public static final int ${n.replace(/[^A-Za-z0-9_]/g, '_')} = ${0x7f070001 + idx};`)
     .join('\n');
 
   const rPackages = new Set();
@@ -289,8 +311,10 @@ ${idFields || '        public static final int fragment_container = 0x7f080001;'
 ${layoutFields}
     }
     public static final class menu {
-        public static final int main_menu = 0x7f0c0001;
-        public static final int Main_Menu = 0x7f0c0002;
+${menuFields}
+    }
+    public static final class drawable {
+${drawableFields}
     }
     public static final class string {
         public static final int app_name = 0x7f0f0001;
@@ -369,8 +393,11 @@ public class View {
     public void setOnClickListener(OnClickListener l) { this.clickListener = l; }
     public <T extends View> T findViewById(int id) { return android.app.Activity.lookupGlobal(id); }
     public void setPadding(int l, int t, int r, int b) {}
-    public void setVisibility(int v) {}
+    public int visibility = 0;
+    public void setVisibility(int v) { this.visibility = v; }
+    public int getVisibility() { return visibility; }
     public static final int VISIBLE = 0;
+    public static final int INVISIBLE = 4;
     public static final int GONE = 8;
 }
 `
@@ -416,11 +443,23 @@ public class ViewGroup extends View {}
   write(
     'android/text/Editable.java',
     `package android.text;
-public class Editable {
-    private final String value;
-    public Editable(String v) { this.value = v == null ? "" : v; }
+import android.widget.TextView;
+public class Editable implements CharSequence {
+    private String value;
+    private final TextView owner;
+    public Editable(String v) { this(v, null); }
+    public Editable(String v, TextView owner) {
+        this.value = v == null ? "" : v;
+        this.owner = owner;
+    }
+    public void clear() {
+        this.value = "";
+        if (this.owner != null) this.owner.setText("");
+    }
+    @Override public char charAt(int index) { return value.charAt(index); }
+    @Override public int length() { return value.length(); }
+    @Override public CharSequence subSequence(int start, int end) { return value.subSequence(start, end); }
     @Override public String toString() { return value; }
-    public int length() { return value.length(); }
 }
 `
   );
@@ -434,7 +473,7 @@ public class TextView extends View {
     protected String textValue = "";
     public static final java.util.List<String> OUTPUT_LOG = new java.util.ArrayList<>();
     public TextView() {}
-    public Editable getText() { return new Editable(textValue); }
+    public Editable getText() { return new Editable(textValue, this); }
     public void setText(CharSequence s) {
         this.textValue = s == null ? "" : s.toString();
         OUTPUT_LOG.add(this.textValue);
@@ -566,12 +605,66 @@ public class DatePickerDialog {
   );
 
   write(
+    'android/app/Dialog.java',
+    `package android.app;
+import android.content.Context;
+import android.content.DialogInterface;
+public class Dialog implements DialogInterface {
+    public Dialog() {}
+    public Dialog(Context ctx) {}
+    public void show() {}
+    @Override public void cancel() {}
+    @Override public void dismiss() {}
+}
+`
+  );
+
+  write(
+    'android/app/AlertDialog.java',
+    `package android.app;
+import android.content.Context;
+import android.content.DialogInterface;
+public class AlertDialog extends Dialog {
+    public static String LAST_ALERT = "";
+    private final String title;
+    private final String message;
+    private final String pos;
+    private final String neg;
+    private AlertDialog(String t, String m, String p, String n) {
+        this.title = t; this.message = m; this.pos = p; this.neg = n;
+    }
+    @Override
+    public void show() {
+        String buttons = neg != null && !neg.isEmpty() ? " [" + pos + "/" + neg + "]" : "";
+        LAST_ALERT = (title != null && !title.isEmpty() ? title + " - " : "") + message + buttons;
+    }
+    public static class Builder {
+        private String title = "Alert";
+        private String message = "";
+        private String pos = "OK";
+        private String neg = "";
+        public Builder(Context ctx) {}
+        public Builder setTitle(CharSequence t) { this.title = String.valueOf(t); return this; }
+        public Builder setMessage(CharSequence m) { this.message = String.valueOf(m); return this; }
+        public Builder setCancelable(boolean c) { return this; }
+        public Builder setPositiveButton(CharSequence text, DialogInterface.OnClickListener l) { this.pos = String.valueOf(text); return this; }
+        public Builder setNegativeButton(CharSequence text, DialogInterface.OnClickListener l) { this.neg = String.valueOf(text); return this; }
+        public AlertDialog create() { return new AlertDialog(title, message, pos, neg); }
+        public AlertDialog show() { AlertDialog d = create(); d.show(); return d; }
+    }
+}
+`
+  );
+
+  write(
     'android/app/Activity.java',
     `package android.app;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Menu;
 import android.view.MenuInflater;
+import android.view.MenuItem;
 import android.view.View;
 import android.widget.*;
 import java.util.*;
@@ -596,6 +689,8 @@ public class Activity extends Context {
     public void finish() { FINISHED = true; }
     public void onBackPressed() {}
     public MenuInflater getMenuInflater() { return new MenuInflater(); }
+    public boolean onCreateOptionsMenu(Menu menu) { return true; }
+    public boolean onOptionsItemSelected(MenuItem item) { return false; }
 }
 `
   );
@@ -677,10 +772,28 @@ import android.view.ViewGroup;
 public class Fragment {
     private Bundle args;
     public Context getContext() { return new Context(); }
+    public Context requireContext() { return new Context(); }
+    public android.app.Activity requireActivity() { return new android.app.Activity(); }
     public void setArguments(Bundle b) { this.args = b; }
     public Bundle getArguments() { return args; }
     public FragmentManager getParentFragmentManager() { return FragmentManager.GLOBAL; }
     public View onCreateView(LayoutInflater i, ViewGroup c, Bundle s) { return null; }
+}
+`
+  );
+
+  write(
+    'androidx/fragment/app/DialogFragment.java',
+    `package androidx.fragment.app;
+import android.app.Dialog;
+import android.os.Bundle;
+public class DialogFragment extends Fragment {
+    public Dialog onCreateDialog(Bundle savedInstanceState) { return new Dialog(requireContext()); }
+    public void show(FragmentManager manager, String tag) {
+        Dialog d = onCreateDialog(null);
+        if (d != null) d.show();
+    }
+    public void dismiss() {}
 }
 `
   );
@@ -868,6 +981,14 @@ ${regLines}
             System.out.println(Toast.TOAST_LOG.get(Toast.TOAST_LOG.size() - 1));
             return;
         }
+        if (!android.app.AlertDialog.LAST_ALERT.isEmpty()) {
+            System.out.println(android.app.AlertDialog.LAST_ALERT);
+            return;
+        }
+        if (!AlertDialog.LAST_ALERT.isEmpty()) {
+            System.out.println(AlertDialog.LAST_ALERT);
+            return;
+        }
         if (!TextView.OUTPUT_LOG.isEmpty()) {
             System.out.println(TextView.OUTPUT_LOG.get(TextView.OUTPUT_LOG.size() - 1));
             return;
@@ -987,8 +1108,15 @@ app.post('/execute', checkAuth, async (req, res) => {
           }
         }
 
+        const extraRefs = { ids: [], menus: [], drawables: [] };
+        for (const cf of codeFiles) {
+          for (const m of cf.content.matchAll(/R\.id\.([A-Za-z0-9_]+)/g)) extraRefs.ids.push(m[1]);
+          for (const m of cf.content.matchAll(/R\.menu\.([A-Za-z0-9_]+)/g)) extraRefs.menus.push(m[1]);
+          for (const m of cf.content.matchAll(/R\.drawable\.([A-Za-z0-9_]+)/g)) extraRefs.drawables.push(m[1]);
+        }
+
         const xmlMeta = extractXmlMeta(xmlFiles);
-        writeAndroidShim(workDir, detectedPkg, xmlFiles, xmlMeta, importedRPackages);
+        writeAndroidShim(workDir, detectedPkg, xmlFiles, xmlMeta, importedRPackages, extraRefs);
         fs.writeFileSync(path.join(workDir, 'input.txt'), input || '', 'utf-8');
 
         try { execSync(`chown -R sandbox:sandbox ${workDir}`); } catch {}
@@ -1035,7 +1163,8 @@ app.post('/execute', checkAuth, async (req, res) => {
 
         const command = `su sandbox -c "sh '${runScriptPath}'"`;
 
-        exec(command, { cwd: workDir, timeout: 15000 }, (error, stdout, stderr) => {
+        const execTimeoutMs = hasKotlinFiles ? 25000 : 15000;
+        exec(command, { cwd: workDir, timeout: execTimeoutMs }, (error, stdout, stderr) => {
           const actualOutput = (stdout || '').trim();
           const compileErr = (stderr || '').trim();
           try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
