@@ -264,7 +264,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center shadow-xs space-y-2">
             <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
             <div className="text-sm font-bold text-slate-800">
-              Loading Scheduled Questions from Google Sheet...
+              Loading Scheduled Questions from Database...
             </div>
             <div className="text-xs text-slate-500">
               Syncing active lab programs for Section {currentUser.section || 'ALL'} / Batch{' '}

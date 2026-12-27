@@ -521,7 +521,7 @@ export const LabRecordEvaluations: React.FC<LabRecordEvaluationsProps> = ({
             <div>
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-indigo-600" />
-                Dynamic Rubric Criteria Manager (Synced to Google Sheet)
+                Dynamic Rubric Criteria Manager (Synced to Database)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Customize evaluation criteria and max marks separately for <strong>Lab Exercises</strong> and <strong>ESE Practicals</strong>.
@@ -658,7 +658,7 @@ export const LabRecordEvaluations: React.FC<LabRecordEvaluationsProps> = ({
               className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{savingRubrics ? 'Saving...' : 'Save Rubrics to Sheet'}</span>
+              <span>{savingRubrics ? 'Saving...' : 'Save Rubrics to DB'}</span>
             </button>
           </div>
         </div>
@@ -719,10 +719,10 @@ export const LabRecordEvaluations: React.FC<LabRecordEvaluationsProps> = ({
               <button
                 onClick={onRefreshFromSheet}
                 className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 border border-slate-200 transition shadow-xs"
-                title="Pull latest evaluations, submissions, and rubrics from Google Sheet"
+                title="Pull latest evaluations, submissions, and rubrics from database"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-indigo-600" />
-                <span>Sync from Sheet</span>
+                <span>Sync from DB</span>
               </button>
             )}
 

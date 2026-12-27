@@ -170,9 +170,9 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({
                   Authentication, Password Security &amp; OTP Recovery
                 </h2>
                 <ul className="text-xs list-disc list-inside space-y-1.5 text-slate-700">
-                  <li><strong>Coordinator Sign-In:</strong> Open <code className="font-mono font-bold">/#/coordinator</code> and sign in using the Coordinator credentials configured in the <code className="font-mono">CoordinatorAuth</code> tab of the connected Google Sheet.</li>
+                  <li><strong>Coordinator Sign-In:</strong> Open <code className="font-mono font-bold">/#/coordinator</code> and sign in using the Coordinator credentials stored in the connected database.</li>
                   <li><strong>First-Time Login Security:</strong> On initial login, you are prompted to change the default password (stored as a SHA-256 hash) and register an <strong>Official Email ID</strong> for recovery.</li>
-                  <li><strong>Forgot Password (Email OTP):</strong> Click <strong>Forgot Password?</strong> on the sign-in screen, enter your registered Official Email ID, retrieve the 6-digit OTP sent via Google Apps Script (<code className="font-mono">MailApp.sendEmail</code>, valid for 10 minutes), verify the OTP, and set a new password.</li>
+                  <li><strong>Forgot Password (Email OTP):</strong> Click <strong>Forgot Password?</strong> on the sign-in screen, enter your registered Official Email ID, retrieve the 6-digit OTP sent to your inbox (valid for 10 minutes), verify the OTP, and set a new password.</li>
                   <li><strong>Update Password Anytime:</strong> Inside the dashboard header/security card, you can update your password or Official Email ID whenever needed.</li>
                 </ul>
               </section>
@@ -180,12 +180,13 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({
               <section className="space-y-3">
                 <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2 border-b border-slate-200 pb-1">
                   <span className="w-6 h-6 rounded-md bg-violet-100 text-violet-700 flex items-center justify-center text-xs font-bold">2</span>
-                  Adding &amp; Editing Course Handlers (Faculty Sheet)
+                  Adding, Editing &amp; Deleting Course Handlers (Faculty Directory)
                 </h2>
                 <ul className="text-xs list-disc list-inside space-y-1.5 text-slate-700">
-                  <li><strong>Add Course Handler:</strong> Enter the faculty member&apos;s <strong>Official Email</strong>, <strong>Name</strong>, and <strong>Department</strong>, then click <strong>Add Course Handler</strong> to append them directly to the <code className="font-mono">Faculty</code> tab in Google Sheets.</li>
-                  <li><strong>Edit Existing Teacher:</strong> Click <strong>Edit User</strong> beside any teacher row in the directory to load their details into the editor form. Modify the Email, Name, or Department and click <strong>Save Changes</strong> to update that exact row in Google Sheets.</li>
-                  <li><strong>Live Faculty Authentication Sync:</strong> Faculty login on <code className="font-mono">/#/faculty</code> validates strictly against the <code className="font-mono">Faculty</code> sheet tab—any teacher added or updated by the Coordinator receives immediate portal access.</li>
+                  <li><strong>Add Course Handler:</strong> Enter the faculty member&apos;s <strong>Official Email</strong>, <strong>Name</strong>, and <strong>Department</strong>, then click <strong>Add Course Handler</strong> to save them directly to the <code className="font-mono">Faculty</code> directory in the database.</li>
+                  <li><strong>Edit Existing Teacher:</strong> Click <strong>Edit User</strong> beside any teacher row in the directory to load their details into the editor form. Modify the Email, Name, or Department and click <strong>Save Changes</strong> to update that record in the database.</li>
+                  <li><strong>Delete Course Handler:</strong> Click <strong>Delete</strong> beside a teacher row and confirm inline to remove them from both the directory and the database immediately.</li>
+                  <li><strong>Live Faculty Authentication Sync:</strong> Faculty login on <code className="font-mono">/#/faculty</code> validates strictly against the <code className="font-mono">Faculty</code> directory—any teacher added, updated, or deleted by the Coordinator takes effect immediately.</li>
                 </ul>
               </section>
             </>
@@ -356,7 +357,7 @@ export const UserManualModal: React.FC<UserManualModalProps> = ({
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <div className="font-bold text-slate-900 text-xs">Step 2: Toggle Between Experiments, Multi-File Tabs &amp; Draft Sync</div>
                     <p className="text-xs text-slate-700 mt-1">
-                      Select any experiment from <strong>Scheduled Questions</strong> or <strong>Prev / Next</strong>. Use the Android file tabs above the editor (<code className="font-mono">activity_main.xml</code>, <code className="font-mono">MainActivity.java</code>, <code className="font-mono">SecondActivity.kt</code>, <code className="font-mono">InputFragment.kt</code>, <code className="font-mono">Main_Menu.xml</code>) to edit both XML layouts and Activity/Fragment logic. Your work auto-saves locally and syncs to Google Sheets when configured.
+                      Select any experiment from <strong>Scheduled Questions</strong> or <strong>Prev / Next</strong>. Use the Android file tabs above the editor (<code className="font-mono">activity_main.xml</code>, <code className="font-mono">MainActivity.java</code>, <code className="font-mono">SecondActivity.kt</code>, <code className="font-mono">InputFragment.kt</code>, <code className="font-mono">Main_Menu.xml</code>) to edit both XML layouts and Activity/Fragment logic. Your work auto-saves locally and syncs to the database when configured.
                     </p>
                   </div>
 

@@ -642,6 +642,29 @@ function createDbRouter({ API_SECRET }) {
     return { success: true, message: `Saved course teacher "${cleanName}" in Supabase!` };
   }
 
+  async function deleteFaculty(payload) {
+    if (!payload) return { success: false, error: 'No faculty payload provided.' };
+    const cleanEmail = String(payload.email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return { success: false, error: 'Faculty email is required to delete.' };
+    }
+    const { data, error } = await supabase
+      .from('faculty')
+      .delete()
+      .eq('email', cleanEmail)
+      .select('email, name');
+    if (error) throw error;
+    if (!data || data.length === 0) {
+      return { success: false, error: `Faculty "${cleanEmail}" was not found in the database.` };
+    }
+    const removedName = data[0].name || cleanEmail;
+    return {
+      success: true,
+      email: cleanEmail,
+      message: `Deleted course teacher "${removedName}" from database.`,
+    };
+  }
+
   async function getExamConfig() {
     const { data, error } = await supabase.from('exam_config').select('*');
     if (error) throw error;
@@ -1054,6 +1077,8 @@ function createDbRouter({ API_SECRET }) {
         return addStudent(payload);
       case 'saveFaculty':
         return saveFaculty(payload);
+      case 'deleteFaculty':
+        return deleteFaculty(payload);
       case 'submit':
         return saveSubmissionAndViolations(payload);
       case 'submitLabRecord':

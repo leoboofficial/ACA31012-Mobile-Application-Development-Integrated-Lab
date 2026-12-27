@@ -310,11 +310,11 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     if (!sheetUrl || !sheetUrl.startsWith('http') || (!currentUser.regNo && !currentUser.email)) {
       if (options?.interactive) {
         if (localOk) {
-          setSaveErrorMsg('Saved locally (Google Sheet URL not configured).');
+          setSaveErrorMsg('Saved locally (Database URL not configured).');
           setJustSaved('local');
           setTimeout(() => setJustSaved(false), 1800);
         } else {
-          setSaveErrorMsg('Could not save draft: Google Sheet & browser storage unavailable.');
+          setSaveErrorMsg('Could not save draft: Database & browser storage unavailable.');
         }
       }
       return false;
@@ -359,12 +359,12 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     if (options?.interactive) {
       if (localOk) {
         setSaveErrorMsg(
-          'Saved in browser only — redeploy Code.gs (New version) to enable Google Sheet Drafts sync.'
+          'Saved in browser only — unable to reach database for cloud draft sync.'
         );
         setJustSaved('local');
         setTimeout(() => setJustSaved(false), 1800);
       } else {
-        setSaveErrorMsg('Could not save draft to Google Sheet or browser storage.');
+        setSaveErrorMsg('Could not save draft to database or browser storage.');
       }
     }
     return false;
@@ -590,29 +590,18 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
         (latest !== starter || lastCloudCodeRef.current[cur.id] !== undefined) &&
         settings.googleSheetsUrl &&
         settings.googleSheetsUrl.startsWith('http') &&
-        (currentUser.regNo || currentUser.email) &&
-        typeof navigator !== 'undefined' &&
-        typeof navigator.sendBeacon === 'function'
+        (currentUser.regNo || currentUser.email)
       ) {
         try {
-          const blob = new Blob(
-            [
-              JSON.stringify({
-                action: 'saveDraft',
-                payload: {
-                  studentEmail: currentUser.email || '',
-                  regNo: currentUser.regNo || '',
-                  exerciseId: cur.id,
-                  code: latest,
-                },
-              }),
-            ],
-            { type: 'text/plain;charset=utf-8' }
-          );
-          navigator.sendBeacon(settings.googleSheetsUrl, blob);
+          SheetService.flushDraftOnUnload(settings.googleSheetsUrl, {
+            studentEmail: currentUser.email || '',
+            regNo: currentUser.regNo || '',
+            exerciseId: cur.id,
+            code: latest,
+          });
           lastCloudCodeRef.current[cur.id] = latest;
         } catch {
-          // Ignore beacon errors
+          // Ignore unload flush errors
         }
       }
     };
@@ -1150,7 +1139,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
             <span>{recentViolationWarning}</span>
           </div>
           <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-rose-100 border border-rose-200 text-rose-800">
-            Recorded in Violations Sheet
+            Recorded in Violations Log
           </span>
         </div>
       )}
@@ -1170,10 +1159,10 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 onClick={loadCloudDrafts}
                 disabled={isSyncingCloudDrafts}
                 className="text-[10px] font-semibold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 disabled:opacity-50"
-                title="Load latest saved drafts from Google Sheet across devices"
+                title="Load latest saved drafts from database across devices"
               >
                 <RefreshCw className={`w-3 h-3 ${isSyncingCloudDrafts ? 'animate-spin' : ''}`} />
-                <span>{isSyncingCloudDrafts ? 'Syncing Sheet...' : 'Sync Sheet Drafts'}</span>
+                <span>{isSyncingCloudDrafts ? 'Syncing DB...' : 'Sync DB Drafts'}</span>
               </button>
             </div>
             <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
@@ -1362,7 +1351,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                     <Cloud className="w-3 h-3" />
                     <span>
                       {selectedEx && cloudSyncedByEx[selectedEx.id]
-                        ? `Sheet Saved ${cloudSyncedByEx[selectedEx.id]}`
+                        ? `DB Saved ${cloudSyncedByEx[selectedEx.id]}`
                         : `Saved ${currentSavedTime}`}
                     </span>
                   </span>
@@ -1401,7 +1390,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                   title={
                     isSubmittedReadOnly
                       ? 'Submission locked — code is read-only'
-                      : 'Save current code draft to Google Sheet so you can resume from any college or home computer'
+                      : 'Save current code draft to database so you can resume from any college or home computer'
                   }
                 >
                   {isSavingDraft ? (
@@ -1415,7 +1404,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                     {isSavingDraft
                       ? 'Saving...'
                       : justSaved === 'cloud'
-                      ? 'Saved to Sheet!'
+                      ? 'Saved to DB!'
                       : justSaved === 'local'
                       ? 'Saved Locally'
                       : 'Save Draft'}
@@ -1856,7 +1845,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
                 <div className="text-xs font-bold text-slate-700 flex items-center justify-between">
                   <span>Proctoring Incidents Logged This Session:</span>
                   <span className="text-[11px] text-slate-500">
-                    Will be synced to Google Sheet upon submission
+                    Will be synced to database upon submission
                   </span>
                 </div>
                 {localViolations.length === 0 ? (

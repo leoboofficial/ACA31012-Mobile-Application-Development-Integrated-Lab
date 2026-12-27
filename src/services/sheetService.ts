@@ -129,7 +129,7 @@ export class SheetService {
     portalRole?: 'FACULTY' | 'STUDENT'
   ): Promise<{ success: boolean; user?: User; error?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, error: 'Google Apps Script URL (VITE_APPS_SCRIPT_URL) is not configured.' };
+      return { success: false, error: 'Database URL is not configured.' };
     }
     try {
       const params = new URLSearchParams({
@@ -148,7 +148,9 @@ export class SheetService {
       if (!response.ok) {
         return {
           success: false,
-          error: `Google Apps Script returned HTTP ${response.status}. Verify Web App deployment permissions ("Who has access: Anyone").`,
+          error: SheetService.isNodeDbApi(sheetUrl)
+            ? `Database API returned HTTP ${response.status}. Check backend service and API key settings.`
+            : `Database endpoint returned HTTP ${response.status}. Verify Web App deployment permissions.`,
         };
       }
       const rawText = await response.text();
@@ -158,7 +160,9 @@ export class SheetService {
       } catch {
         return {
           success: false,
-          error: 'Google Apps Script returned an HTML page instead of JSON. Re-deploy Code.gs with "Execute as: Me" and "Who has access: Anyone".',
+          error: SheetService.isNodeDbApi(sheetUrl)
+            ? 'Database API returned an unexpected non-JSON response. Check backend service status.'
+            : 'Database endpoint returned HTML instead of JSON. Verify deployment permissions.',
         };
       }
       const cleanInputEmail = email.trim().toLowerCase();
@@ -168,7 +172,7 @@ export class SheetService {
         if (portalRole === 'FACULTY' && data.role !== 'FACULTY') {
           return {
             success: false,
-            error: `Access Denied: Official Email (${cleanInputEmail}) is not authorized in the Faculty sheet. Please contact the administrator.`,
+            error: `Access Denied: Official Email (${cleanInputEmail}) is not authorized in the Faculty directory. Please contact the coordinator.`,
           };
         }
         if (portalRole === 'STUDENT' && data.role !== 'STUDENT') {
@@ -200,7 +204,7 @@ export class SheetService {
         const facultyError =
           rawError && !rawError.includes('Students sheet') && !rawError.includes('Reg No')
             ? rawError
-            : `Access Denied: Official Email (${cleanInputEmail}) is not authorized in the Faculty sheet. Please contact the administrator.`;
+            : `Access Denied: Official Email (${cleanInputEmail}) is not authorized in the Faculty directory. Please contact the coordinator.`;
         return { success: false, error: facultyError };
       }
 
@@ -210,16 +214,16 @@ export class SheetService {
           : `Access Denied: Official Email (${cleanInputEmail}) or Reg No (${cleanInputReg}) mismatch. Please check credentials with your course teacher.`;
       return { success: false, error: studentError };
     } catch (err: any) {
-      return { success: false, error: `Connection to Google Sheet failed: ${err.message}` };
+      return { success: false, error: `Connection to database failed: ${err.message}` };
     }
   }
 
   /**
-   * Post a new exercise to the Exercises tab (with GET fallback if CORS redirect is blocked)
+   * Post a new exercise to the Exercises store (with GET fallback if needed)
    */
   static async saveExercise(sheetUrl: string, exercise: Exercise): Promise<{ success: boolean; message?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, message: 'Google Sheets URL is not configured' };
+      return { success: false, message: 'Database URL is not configured' };
     }
 
     const payload = {
@@ -278,18 +282,18 @@ export class SheetService {
       console.warn('GET fallback saveExercise failed:', fallbackErr);
     }
 
-    return { success: false, message: 'Could not connect to Google Apps Script. Check Web App deployment permissions.' };
+    return { success: false, message: 'Could not connect to database API. Check backend service status.' };
   }
 
   /**
-   * Faculty: Delete an exercise row from the Exercises tab
+   * Faculty: Delete an exercise from the database
    */
   static async deleteExercise(
     sheetUrl: string,
     exerciseId: string
   ): Promise<{ success: boolean; message?: string; error?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, message: 'Google Sheets URL is not configured' };
+      return { success: false, message: 'Database URL is not configured' };
     }
     return SheetService.callAppsScriptAction(sheetUrl, 'deleteExercise', { id: exerciseId });
   }
@@ -382,7 +386,7 @@ export class SheetService {
     record: StudentLabRecordSubmission
   ): Promise<{ success: boolean; message?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, message: 'Google Sheet URL not configured' };
+      return { success: false, message: 'Database URL not configured' };
     }
 
     const payload = {
@@ -432,18 +436,18 @@ export class SheetService {
       console.warn('GET fallback submitLabRecord failed:', getErr);
     }
 
-    return { success: false, message: 'Could not sync record to Google Sheet.' };
+    return { success: false, message: 'Could not sync record to database.' };
   }
 
   /**
-   * Faculty: Save 10-Mark Rubric Evaluation to Google Sheet (Evaluations tab)
+   * Faculty: Save Rubric Evaluation to database
    */
   static async saveEvaluation(
     sheetUrl: string,
     evaluation: StudentLabRecordSubmission
   ): Promise<{ success: boolean; message?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, message: 'Google Sheet URL not configured' };
+      return { success: false, message: 'Database URL not configured' };
     }
 
     const payload = {
@@ -649,7 +653,7 @@ export class SheetService {
    */
   static async saveStudent(sheetUrl: string, student: StudentRecord): Promise<{ success: boolean; message?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, message: 'Google Sheet URL not configured' };
+      return { success: false, message: 'Database URL not configured' };
     }
     try {
       const response = await fetch(sheetUrl, {
@@ -740,7 +744,7 @@ export class SheetService {
     } catch (fallbackErr: any) {
       return { success: false, error: `Connection failed: ${fallbackErr.message}` };
     }
-    return { success: false, error: 'Unable to reach Google Apps Script Web App.' };
+    return { success: false, error: 'Unable to reach database backend.' };
   }
 
   static async coordinatorLogin(
@@ -850,6 +854,15 @@ export class SheetService {
     });
   }
 
+  static async deleteFaculty(
+    sheetUrl: string,
+    email: string
+  ): Promise<{ success: boolean; message?: string; error?: string }> {
+    return SheetService.callAppsScriptAction(sheetUrl, 'deleteFaculty', {
+      email: email.trim().toLowerCase(),
+    });
+  }
+
   /**
    * Fetch live Exam Mode configuration (LAB vs ESE Practical Mode)
    */
@@ -953,7 +966,7 @@ export class SheetService {
     draft: { studentEmail: string; regNo: string; exerciseId: string; code: string }
   ): Promise<{ success: boolean; updatedAt?: string; message?: string; error?: string }> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, error: 'Google Sheet URL not configured' };
+      return { success: false, error: 'Database URL not configured' };
     }
     try {
       const response = await fetch(sheetUrl, {
@@ -994,6 +1007,32 @@ export class SheetService {
     }
 
     return { success: false, error: 'Database draft sync unavailable.' };
+  }
+
+  /**
+   * Flush a draft during page hide/unload while preserving x-api-key header for /api/db
+   */
+  static flushDraftOnUnload(
+    sheetUrl: string,
+    draft: { studentEmail: string; regNo: string; exerciseId: string; code: string }
+  ): void {
+    if (!sheetUrl || !sheetUrl.startsWith('http')) return;
+    const body = JSON.stringify({ action: 'saveDraft', payload: draft });
+    if (SheetService.isNodeDbApi(sheetUrl)) {
+      fetch(sheetUrl, {
+        method: 'POST',
+        keepalive: true,
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
+        body,
+      }).catch(() => {
+        // Ignore unload flush errors
+      });
+      return;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([body], { type: 'text/plain;charset=utf-8' });
+      navigator.sendBeacon(sheetUrl, blob);
+    }
   }
 
   /**

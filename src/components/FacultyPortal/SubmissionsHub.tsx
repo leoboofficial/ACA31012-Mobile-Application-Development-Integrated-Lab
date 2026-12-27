@@ -408,7 +408,7 @@ export const SubmissionsHub: React.FC<SubmissionsHubProps> = ({
         <div>
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">Student Submissions &amp; Evaluation</h2>
           <p className="text-xs text-slate-500">
-            Official records from the Google Sheet Submissions tab with code inspection, rubric grading &amp; lab approval.
+            Official records from the database with code inspection, rubric grading &amp; lab approval.
           </p>
         </div>
         <div className="flex items-center gap-2">

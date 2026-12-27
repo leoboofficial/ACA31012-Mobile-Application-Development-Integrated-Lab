@@ -283,10 +283,10 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               <button
                 onClick={onRefreshExercises}
                 className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-xs font-semibold text-white flex items-center gap-1.5 transition shadow-xs"
-                title="Fetch latest exercises and starter code from Google Sheet Exercises tab"
+                title="Fetch latest exercises, submissions, and settings from database"
               >
                 <RefreshCw className="w-3.5 h-3.5 text-indigo-300" />
-                <span>Sync from Sheet</span>
+                <span>Sync from DB</span>
               </button>
             )}
             <div className="bg-white border border-slate-200 px-4 py-2 rounded-xl text-right shadow-xs">

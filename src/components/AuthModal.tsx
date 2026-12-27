@@ -211,11 +211,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMsg(
         result?.error ||
           (isFacultyPortal
-            ? `Access Denied: "${cleanEmail}" was not found in the Faculty Google Sheet tab.`
-            : `Access Denied: "${cleanEmail}" and "${cleanRegNo}" did not match any record in the Students Google Sheet tab.`)
+            ? `Access Denied: "${cleanEmail}" was not found in the Faculty directory.`
+            : `Access Denied: "${cleanEmail}" and "${cleanRegNo}" did not match any record in the Students directory.`)
       );
     } catch (err: any) {
-      setErrorMsg(err.message || 'Error occurred while verifying with Google Sheets.');
+      setErrorMsg(err.message || 'Error occurred while verifying with the database.');
     } finally {
       setIsVerifying(false);
     }
@@ -329,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {isSandboxMode && (
           <div className="pt-2 border-t border-slate-200 space-y-2">
             <div className="text-[11px] font-semibold text-slate-600">
-              Preview Sandbox Quick Fill (Google Sheet URL optional in preview):
+              Preview Sandbox Quick Fill (Database URL optional in preview):
             </div>
             <div className="flex flex-wrap gap-2">
               {isFacultyPortal ? (

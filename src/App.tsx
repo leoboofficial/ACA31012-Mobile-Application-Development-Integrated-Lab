@@ -175,7 +175,7 @@ export default function App() {
   const isSupabaseDb = /\/api\/db(?:[/?]|$)/i.test(settings.googleSheetsUrl || '');
   const dbLabel = isSupabaseDb ? 'Supabase Database' : 'Google Sheet';
   const dbHint = isSupabaseDb
-    ? 'Check Kubernetes runner / Supabase secrets.'
+    ? 'Check Render runner / Supabase environment variables.'
     : 'Check Apps Script deployment.';
 
   const [isInitialSheetSync, setIsInitialSheetSync] = useState<boolean>(() =>
@@ -436,6 +436,27 @@ export default function App() {
         });
       }
       showToast(res.message || `Saved ${handler.name} to ${dbLabel}!`);
+    }
+    return res;
+  };
+
+  // Coordinator: Delete Course Handler from database
+  const handleDeleteFaculty = async (
+    email: string
+  ): Promise<{ success: boolean; message?: string; error?: string }> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!settings.googleSheetsUrl) {
+      return { success: false, error: 'Database URL is not configured.' };
+    }
+    const res = await SheetService.deleteFaculty(settings.googleSheetsUrl, cleanEmail);
+    if (res.success) {
+      const freshFaculty = await SheetService.fetchFaculty(settings.googleSheetsUrl);
+      if (freshFaculty !== null) {
+        setFaculty(freshFaculty);
+      } else {
+        setFaculty((prev) => prev.filter((f) => f.email.toLowerCase() !== cleanEmail));
+      }
+      showToast(res.message || `Deleted ${cleanEmail} from ${dbLabel}.`);
     }
     return res;
   };
@@ -949,6 +970,7 @@ export default function App() {
               facultyList={faculty}
               googleSheetsUrl={settings.googleSheetsUrl}
               onSaveFaculty={handleSaveFaculty}
+              onDeleteFaculty={handleDeleteFaculty}
               onRefreshFaculty={handleRefreshFaculty}
               onUpdateCoordinatorUser={handleUpdateCoordinatorUser}
             />

@@ -454,7 +454,7 @@ export const RubricEvaluationModal: React.FC<RubricEvaluationModalProps> = ({
             <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
               <span>Faculty Remarks &amp; Assessment Feedback</span>
               <span className="text-[11px] font-normal text-slate-500">
-                {isEse ? 'Saved to Google Sheet Evaluations (ESE)' : 'Printed on official PDF record'}
+                {isEse ? 'Saved to database (ESE evaluations)' : 'Printed on official PDF record'}
               </span>
             </label>
             <textarea

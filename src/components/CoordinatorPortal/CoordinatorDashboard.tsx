@@ -16,6 +16,7 @@ import {
   Lock,
   Loader2,
   ShieldAlert,
+  Trash2,
 } from 'lucide-react';
 
 interface CoordinatorDashboardProps {
@@ -23,6 +24,7 @@ interface CoordinatorDashboardProps {
   facultyList: FacultyRecord[];
   googleSheetsUrl: string;
   onSaveFaculty: (handler: FacultyRecord, originalEmail?: string) => Promise<{ success: boolean; message?: string; error?: string }>;
+  onDeleteFaculty: (email: string) => Promise<{ success: boolean; message?: string; error?: string }>;
   onRefreshFaculty: () => Promise<void>;
   onUpdateCoordinatorUser: (updated: User) => void;
 }
@@ -32,11 +34,14 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
   facultyList,
   googleSheetsUrl,
   onSaveFaculty,
+  onDeleteFaculty,
   onRefreshFaculty,
   onUpdateCoordinatorUser,
 }) => {
   // Course Handler Add / Edit Form State
   const [editingOriginalEmail, setEditingOriginalEmail] = useState<string | null>(null);
+  const [confirmDeleteEmail, setConfirmDeleteEmail] = useState<string | null>(null);
+  const [deletingEmail, setDeletingEmail] = useState<string | null>(null);
   const [handlerEmail, setHandlerEmail] = useState('');
   const [handlerName, setHandlerName] = useState('');
   const [handlerDept, setHandlerDept] = useState('Department of Computer Applications');
@@ -114,8 +119,8 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
           text:
             res.message ||
             (editingOriginalEmail
-              ? `Updated "${cleanName}" in the Faculty sheet.`
-              : `Added "${cleanName}" to the Faculty sheet.`),
+              ? `Updated "${cleanName}" in the Faculty database.`
+              : `Added "${cleanName}" to the Faculty database.`),
         });
         setEditingOriginalEmail(null);
         setHandlerEmail('');
@@ -124,12 +129,40 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
         setHandlerSection('ALL');
         setHandlerBatch('ALL');
       } else {
-        setFormFeedback({ type: 'error', text: res.error || 'Could not save course handler to Google Sheet.' });
+        setFormFeedback({ type: 'error', text: res.error || 'Could not save course handler to database.' });
       }
     } catch (err: any) {
       setFormFeedback({ type: 'error', text: err.message || 'Error saving course handler.' });
     } finally {
       setIsSavingHandler(false);
+    }
+  };
+
+  const handleConfirmDelete = async (teacher: FacultyRecord) => {
+    const cleanEmail = teacher.email.trim().toLowerCase();
+    setDeletingEmail(cleanEmail);
+    setFormFeedback(null);
+    try {
+      const res = await onDeleteFaculty(cleanEmail);
+      if (res.success) {
+        if (editingOriginalEmail?.toLowerCase() === cleanEmail) {
+          handleCancelEdit();
+        }
+        setConfirmDeleteEmail(null);
+        setFormFeedback({
+          type: 'success',
+          text: res.message || `Deleted "${teacher.name}" from the Faculty database.`,
+        });
+      } else {
+        setFormFeedback({
+          type: 'error',
+          text: res.error || 'Could not delete course handler from database.',
+        });
+      }
+    } catch (err: any) {
+      setFormFeedback({ type: 'error', text: err.message || 'Error deleting course handler.' });
+    } finally {
+      setDeletingEmail(null);
     }
   };
 
@@ -218,7 +251,7 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
               Course Handlers Directory Management
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              Add authorized course teachers or edit existing handler details directly in the connected Google Sheet.
+              Add, edit, or delete authorized course teachers directly in the connected database.
             </p>
           </div>
 
@@ -240,7 +273,7 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold flex items-center gap-1.5 transition shadow-xs disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-violet-300 ${isSyncing ? 'animate-spin' : ''}`} />
-              <span>Sync from Sheet</span>
+              <span>Sync from DB</span>
             </button>
 
             <div className="bg-white border border-slate-200 px-4 py-2 rounded-xl text-right shadow-xs">
@@ -381,7 +414,7 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
                   : 'Add New Course Handler'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                Saves Email, Name, Department, Section, and Batch directly to the <code className="font-mono">Faculty</code> tab in the Google Sheet.
+                Saves Email, Name, Department, Section, and Batch directly to the <code className="font-mono">Faculty</code> directory in the database.
               </p>
             </div>
           </div>
@@ -617,14 +650,62 @@ export const CoordinatorDashboard: React.FC<CoordinatorDashboardProps> = ({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => handleStartEdit(teacher)}
-                          className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs inline-flex items-center gap-1 shadow-2xs transition"
-                          title={`Edit ${teacher.name}`}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                          <span>Edit User</span>
-                        </button>
+                        {confirmDeleteEmail === teacher.email.toLowerCase() ? (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleConfirmDelete(teacher)}
+                              disabled={deletingEmail === teacher.email.toLowerCase()}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-60"
+                            >
+                              {deletingEmail === teacher.email.toLowerCase() ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Deleting...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Confirm</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEmail(null)}
+                              disabled={deletingEmail === teacher.email.toLowerCase()}
+                              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs transition disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteEmail(null);
+                                handleStartEdit(teacher);
+                              }}
+                              disabled={Boolean(deletingEmail)}
+                              className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white font-bold text-xs inline-flex items-center gap-1 shadow-2xs transition disabled:opacity-50"
+                              title={`Edit ${teacher.name}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit User</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEmail(teacher.email.toLowerCase())}
+                              disabled={Boolean(deletingEmail)}
+                              className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs inline-flex items-center gap-1 transition disabled:opacity-50"
+                              title={`Delete ${teacher.name}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );

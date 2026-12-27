@@ -108,6 +108,9 @@ function doPost(e) {
     if (action === 'saveFaculty') {
       return jsonResponse(saveFaculty(payload));
     }
+    if (action === 'deleteFaculty') {
+      return jsonResponse(deleteFaculty(payload));
+    }
     if (action === 'submit') {
       return jsonResponse(saveSubmissionAndViolations(payload));
     }
@@ -258,6 +261,15 @@ function handleApiGet(e) {
       payload = e.parameter;
     }
     return jsonResponse(saveFaculty(payload));
+  }
+  if (action === 'deleteFaculty') {
+    let payload = {};
+    if (e.parameter.payload) {
+      try { payload = JSON.parse(e.parameter.payload); } catch (pErr) { payload = e.parameter; }
+    } else {
+      payload = e.parameter;
+    }
+    return jsonResponse(deleteFaculty(payload));
   }
   if (action === 'submit') {
     let payload = {};
@@ -1597,6 +1609,25 @@ function saveFaculty(payload) {
   sheet.appendRow([cleanEmail, cleanName, cleanDept, cleanSection, cleanBatch]);
   sheet.getRange(sheet.getLastRow(), 1, 1, 5).setNumberFormat('@');
   return { success: true, message: 'Added course teacher "' + cleanName + '" to Faculty sheet!' };
+}
+
+function deleteFaculty(payload) {
+  if (!payload) return { success: false, error: 'No faculty payload provided.' };
+  const cleanEmail = String(payload.email || '').trim().toLowerCase();
+  if (!cleanEmail) {
+    return { success: false, error: 'Faculty email is required to delete.' };
+  }
+  const sheet = getSheet('Faculty');
+  const rows = sheet.getDataRange().getValues();
+  for (let i = rows.length - 1; i >= 1; i--) {
+    const rowEmail = String(rows[i][0] || '').trim().toLowerCase();
+    if (rowEmail === cleanEmail) {
+      const removedName = String(rows[i][1] || cleanEmail).trim();
+      sheet.deleteRow(i + 1);
+      return { success: true, email: cleanEmail, message: 'Deleted course teacher "' + removedName + '" from database.' };
+    }
+  }
+  return { success: false, error: 'Faculty "' + cleanEmail + '" was not found in the database.' };
 }
 
 // ==============================================================================
