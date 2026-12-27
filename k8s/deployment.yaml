@@ -20,7 +20,7 @@ spec:
       containers:
         - name: runner
           # Push your ARM64/multi-arch image from java-runner/Dockerfile to OCIR or GHCR
-          image: ghcr.io/YOUR_GITHUB_USERNAME/mobilelabpro-runner:latest
+          image: ghcr.io/leoboofficial/mobilelabpro-runner:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
