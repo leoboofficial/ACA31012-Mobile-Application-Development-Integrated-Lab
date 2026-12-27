@@ -71,19 +71,24 @@ function createDbRouter({ API_SECRET }) {
     return code ? `${rawMsg} [${code}]` : rawMsg;
   }
 
+  if (supabaseConfigError) {
+    console.error('[dbRoutes] Supabase config error:', supabaseConfigError);
+  }
+
   // Enforce API secret on all /api/db requests
   router.use((req, res, next) => {
     const apiKey = stripQuotes(req.headers['x-api-key']);
     if (!EXPECTED_SECRET || apiKey !== EXPECTED_SECRET) {
       return res.status(403).json({
         success: false,
-        error: 'Unauthorized: Invalid API key (check VITE_API_SECRET matches Render API_SECRET).',
+        error: 'Request unauthorized. Please contact the administrator.',
       });
     }
     if (!supabase) {
+      console.error('[dbRoutes] Unavailable:', supabaseConfigError);
       return res.status(503).json({
         success: false,
-        error: supabaseConfigError || 'Supabase is not configured on this runner.',
+        error: 'Database service is temporarily unavailable. Please try again later.',
       });
     }
     next();
@@ -1179,8 +1184,11 @@ function createDbRouter({ API_SECRET }) {
       const result = await dispatchAction(action, payload || req.query, req.query);
       return res.json(result);
     } catch (err) {
-      console.error('GET /api/db error:', err);
-      return res.status(500).json({ success: false, error: formatDbError(err, 'Database query failed') });
+      console.error('GET /api/db error:', formatDbError(err, 'Database query failed'), err);
+      return res.status(500).json({
+        success: false,
+        error: 'Unable to reach the database right now. Please try again later.',
+      });
     }
   });
 
@@ -1192,8 +1200,11 @@ function createDbRouter({ API_SECRET }) {
       const result = await dispatchAction(action, payload, body);
       return res.json(result);
     } catch (err) {
-      console.error('POST /api/db error:', err);
-      return res.status(500).json({ success: false, error: formatDbError(err, 'Database write failed') });
+      console.error('POST /api/db error:', formatDbError(err, 'Database write failed'), err);
+      return res.status(500).json({
+        success: false,
+        error: 'Unable to process the request right now. Please try again later.',
+      });
     }
   });
 

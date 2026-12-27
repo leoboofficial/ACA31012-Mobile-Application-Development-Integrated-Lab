@@ -146,20 +146,11 @@ export class SheetService {
         headers: SheetService.getFetchHeaders(sheetUrl, false),
       });
       if (!response.ok) {
-        let serverError = '';
-        try {
-          const errJson = await response.json();
-          if (errJson && errJson.error) serverError = String(errJson.error);
-        } catch {
-          // Ignore non-JSON error body
-        }
         return {
           success: false,
-          error:
-            serverError ||
-            (SheetService.isNodeDbApi(sheetUrl)
-              ? `Database API returned HTTP ${response.status}. Check backend service and API key settings.`
-              : `Database endpoint returned HTTP ${response.status}. Verify Web App deployment permissions.`),
+          error: SheetService.isNodeDbApi(sheetUrl)
+            ? 'Unable to sign in right now. Please try again later or contact your coordinator.'
+            : 'Unable to reach the verification service right now. Please try again later.',
         };
       }
       const rawText = await response.text();
@@ -729,27 +720,19 @@ export class SheetService {
         }
       }
       if (isNodeDb) {
-        try {
-          const errParsed = JSON.parse(text);
-          if (errParsed && errParsed.error) {
-            return { success: false, error: String(errParsed.error) };
-          }
-        } catch {
-          // Ignore non-JSON error body
-        }
         return {
           success: false,
-          error: `Database API returned HTTP ${response.status}. Check Render logs and Supabase environment variables.`,
+          error: 'Service temporarily unavailable. Please try again later.',
         };
       }
-    } catch (err: any) {
+    } catch {
       if (isNodeDb) {
         return {
           success: false,
-          error: `Unable to reach database backend (${err?.message || 'network error'}). Check if the Render service is running.`,
+          error: 'Unable to connect right now. Please try again later.',
         };
       }
-      console.warn(`POST ${action} failed, trying GET fallback:`, err);
+      console.warn(`POST ${action} failed, trying GET fallback.`);
     }
 
     try {

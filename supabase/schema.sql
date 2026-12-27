@@ -229,3 +229,14 @@ ALTER TABLE public.drafts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.coordinator_auth ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exam_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.rubric_templates ENABLE ROW LEVEL SECURITY;
+
+-- Grant full backend access to service_role (used by Render server-side only)
+GRANT USAGE ON SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES TO service_role;
+
+-- Ensure public browser roles cannot read or modify tables directly
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;

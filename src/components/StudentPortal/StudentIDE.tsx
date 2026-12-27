@@ -248,7 +248,7 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
   const [resultsByEx, setResultsByEx] = useState<Record<string, CachedExerciseResults>>({});
 
   const [code, setCode] = useState<string>(() => {
-    if (!initialEx) return DEFAULT_STARTER_CODE;
+    if (!initialEx) return '';
     if (initialOfficialSub?.code) return initialOfficialSub.code;
     const stored = readStoredDraft(initialEx.id);
     return stored ? stored.code : getStarterCode(initialEx);
@@ -375,7 +375,9 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
     if (exercises.length === 0) {
       if (selectedExRef.current) {
         setSelectedEx(undefined);
-        setCode(DEFAULT_STARTER_CODE);
+      }
+      if (latestCodeRef.current !== '') {
+        setCode('');
         setActiveFileIndex(0);
       }
       return;
@@ -420,7 +422,9 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
         if (
           storedForCur &&
           !hasUserEditedRef.current[fresh.id] &&
-          (latestCodeRef.current === DEFAULT_STARTER_CODE || latestCodeRef.current === getStarterCode(fresh)) &&
+          (latestCodeRef.current === '' ||
+            latestCodeRef.current === DEFAULT_STARTER_CODE ||
+            latestCodeRef.current === getStarterCode(fresh)) &&
           storedForCur.code !== latestCodeRef.current
         ) {
           setCode(storedForCur.code);
@@ -1282,6 +1286,20 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
 
         {/* Right Column: Code Editor & Console */}
         <div className="lg:col-span-8 space-y-4">
+          {!selectedEx ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center shadow-xs flex flex-col items-center justify-center min-h-[340px] space-y-2.5">
+              <FileCode className="w-10 h-10 text-slate-300" />
+              <h3 className="text-sm font-bold text-slate-800">
+                {exercises.length === 0 ? 'No Exercises Available Yet' : 'No Exercise Selected'}
+              </h3>
+              <p className="text-xs text-slate-500 max-w-sm">
+                {exercises.length === 0
+                  ? 'Scheduled questions assigned by your faculty will appear here once published.'
+                  : 'Select an exercise from the list on the left to start coding.'}
+              </p>
+            </div>
+          ) : (
+            <>
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs flex flex-col">
             {/* Program Toggle & Switcher Bar */}
             {exercises.length > 0 && (
@@ -1873,6 +1891,8 @@ export const StudentIDE: React.FC<StudentIDEProps> = ({
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>
