@@ -1,0 +1,39 @@
+# Optional alternative to ingress.yaml if you own a domain on Cloudflare:
+# Zero open ports and no OCI Load Balancer needed.
+# 1. Create a Tunnel in Cloudflare Zero Trust Dashboard -> Public Hostname -> http://mobilelabpro-runner-svc.mobilelabpro.svc.cluster.local:80
+# 2. kubectl -n mobilelabpro create secret generic cloudflare-tunnel-token --from-literal=TUNNEL_TOKEN="YOUR_TOKEN"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: mobilelabpro
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      labels:
+        app: cloudflared
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          args:
+            - tunnel
+            - --no-autoupdate
+            - run
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflare-tunnel-token
+                  key: TUNNEL_TOKEN
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "64Mi"
+            limits:
+              cpu: "200m"
+              memory: "128Mi"

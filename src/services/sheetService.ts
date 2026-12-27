@@ -20,6 +20,30 @@ import {
  * Configured via environment variables (.env) or localStorage
  */
 export class SheetService {
+  private static apiSecret: string = (
+    ((import.meta as any).env?.VITE_API_SECRET as string | undefined) || 'MY_SECURE_LAB_KEY_123'
+  ).trim();
+
+  static setApiSecret(secret: string) {
+    if (secret && secret.trim()) {
+      SheetService.apiSecret = secret.trim();
+    }
+  }
+
+  private static isNodeDbApi(url: string): boolean {
+    return /\/api\/db(?:[/?]|$)/i.test(url || '');
+  }
+
+  private static getFetchHeaders(url: string, isPost: boolean): Record<string, string> {
+    if (SheetService.isNodeDbApi(url)) {
+      return {
+        ...(isPost ? { 'Content-Type': 'application/json' } : {}),
+        'x-api-key': SheetService.apiSecret,
+      };
+    }
+    return isPost ? { 'Content-Type': 'text/plain;charset=utf-8' } : {};
+  }
+
   private static formatAppsScriptError(rawError: string): string {
     const msg = String(rawError || '').trim();
     if (msg.toLowerCase().includes('permission to access the requested document')) {
@@ -29,14 +53,17 @@ export class SheetService {
   }
 
   /**
-   * Fetch active exercises from Google Sheets via Apps Script GET
+   * Fetch active exercises from Google Sheets / Supabase Node API
    */
   static async fetchActiveExercises(sheetUrl: string): Promise<Exercise[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getActiveExercises&t=${Date.now()}`;
-        const response = await fetch(url, { cache: 'no-store' });
+        const response = await fetch(url, {
+          cache: 'no-store',
+          headers: SheetService.getFetchHeaders(sheetUrl, false),
+        });
         if (response.ok) {
           const data = await response.json();
           if (Array.isArray(data)) {
@@ -114,7 +141,10 @@ export class SheetService {
         portalRole: portalRole || '',
       });
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}${params.toString()}&t=${Date.now()}`;
-      const response = await fetch(url);
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (!response.ok) {
         return {
           success: false,
@@ -215,7 +245,7 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({
           action: 'saveExercise',
           payload,
@@ -235,7 +265,9 @@ export class SheetService {
     try {
       const encodedPayload = encodeURIComponent(JSON.stringify(payload));
       const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=saveExercise&payload=${encodedPayload}&t=${Date.now()}`;
-      const response = await fetch(getUrl);
+      const response = await fetch(getUrl, {
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json().catch(() => null);
         if (data && data.success) {
@@ -306,17 +338,22 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({
           action: 'submit',
           payload,
         }),
       });
       if (response.ok) {
-        return true;
+        const data = await response.json().catch(() => null);
+        return data ? Boolean(data.success !== false) : true;
       }
     } catch (err) {
       console.warn('POST saveSubmission failed, trying GET fallback:', err);
+    }
+
+    if (SheetService.isNodeDbApi(sheetUrl)) {
+      return false;
     }
 
     try {
@@ -366,7 +403,7 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action: 'submitLabRecord', payload }),
       });
       if (response.ok) {
@@ -382,7 +419,9 @@ export class SheetService {
     try {
       const encoded = encodeURIComponent(JSON.stringify(payload));
       const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=submitLabRecord&payload=${encoded}&t=${Date.now()}`;
-      const response = await fetch(getUrl);
+      const response = await fetch(getUrl, {
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json().catch(() => null);
         if (data && data.success) {
@@ -429,7 +468,7 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action: 'saveEvaluation', payload }),
       });
       if (response.ok) {
@@ -445,7 +484,9 @@ export class SheetService {
     try {
       const encoded = encodeURIComponent(JSON.stringify(payload));
       const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=saveEvaluation&payload=${encoded}&t=${Date.now()}`;
-      const response = await fetch(getUrl);
+      const response = await fetch(getUrl, {
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json().catch(() => null);
         if (data && data.success) {
@@ -456,17 +497,20 @@ export class SheetService {
       console.warn('GET fallback saveEvaluation failed:', getErr);
     }
 
-    return { success: false, message: 'Failed to record evaluation in Google Sheet.' };
+    return { success: false, message: 'Failed to record evaluation in database.' };
   }
 
   /**
-   * Fetch all rubric evaluations from Google Sheets
+   * Fetch all rubric evaluations
    */
   static async fetchEvaluations(sheetUrl: string): Promise<StudentLabRecordSubmission[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getEvaluations&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -479,19 +523,22 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch evaluations from Google Sheets:', err);
+      console.warn('Failed to fetch evaluations:', err);
     }
     return null;
   }
 
   /**
-   * Fetch student submissions from Google Sheets Submissions tab
+   * Fetch student submissions
    */
   static async fetchSubmissions(sheetUrl: string): Promise<Submission[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getSubmissions&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -511,19 +558,22 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch submissions from Google Sheets:', err);
+      console.warn('Failed to fetch submissions:', err);
     }
     return null;
   }
 
   /**
-   * Fetch proctoring violations from Google Sheets Violations tab
+   * Fetch proctoring violations
    */
   static async fetchViolations(sheetUrl: string): Promise<Violation[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getViolations&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -543,19 +593,22 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch violations from Google Sheets:', err);
+      console.warn('Failed to fetch violations:', err);
     }
     return null;
   }
 
   /**
-   * Fetch all student LoginAudit records (Mail ID & Device ID tracking) from Google Sheets
+   * Fetch all student LoginAudit records (Mail ID & Device ID tracking)
    */
   static async fetchLoginAudit(sheetUrl: string): Promise<LoginAuditRecord[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getLoginAudit&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -563,19 +616,22 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch LoginAudit from Google Sheets:', err);
+      console.warn('Failed to fetch LoginAudit:', err);
     }
     return null;
   }
 
   /**
-   * Fetch enrolled students directly from Students tab in Google Sheets
+   * Fetch enrolled students
    */
   static async fetchStudents(sheetUrl: string): Promise<StudentRecord[] | null> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getStudents&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -598,7 +654,7 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action: 'addStudent', payload: student }),
       });
       if (response.ok) {
@@ -611,7 +667,9 @@ export class SheetService {
     try {
       const encoded = encodeURIComponent(JSON.stringify(student));
       const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=addStudent&payload=${encoded}&t=${Date.now()}`;
-      const response = await fetch(getUrl);
+      const response = await fetch(getUrl, {
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json().catch(() => null);
         if (data && data.success) return { success: true, message: data.message };
@@ -619,7 +677,7 @@ export class SheetService {
     } catch (fallbackErr) {
       console.warn('GET fallback addStudent failed:', fallbackErr);
     }
-    return { success: false, message: 'Failed to save student to Google Sheet.' };
+    return { success: false, message: 'Failed to save student.' };
   }
 
   /**
@@ -631,12 +689,12 @@ export class SheetService {
     payload: any
   ): Promise<any> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
-      return { success: false, error: 'Google Apps Script URL (VITE_APPS_SCRIPT_URL) is not configured.' };
+      return { success: false, error: 'Database URL (VITE_APPS_SCRIPT_URL or /api/db) is not configured.' };
     }
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action, payload }),
       });
       if (response.ok) {
@@ -661,7 +719,9 @@ export class SheetService {
     try {
       const encoded = encodeURIComponent(JSON.stringify(payload || {}));
       const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=${encodeURIComponent(action)}&payload=${encoded}&t=${Date.now()}`;
-      const response = await fetch(getUrl);
+      const response = await fetch(getUrl, {
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const text = await response.text();
         try {
@@ -759,7 +819,10 @@ export class SheetService {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return null;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getFaculty&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {
@@ -767,7 +830,7 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch faculty list from Google Sheets:', err);
+      console.warn('Failed to fetch faculty list:', err);
     }
     return null;
   }
@@ -798,7 +861,10 @@ export class SheetService {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return fallback;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getExamConfig&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (data && typeof data.eseEnabled !== 'undefined') {
@@ -811,13 +877,13 @@ export class SheetService {
         }
       }
     } catch (err) {
-      console.warn('Failed to fetch ExamConfig from Google Sheets:', err);
+      console.warn('Failed to fetch ExamConfig:', err);
     }
     return fallback;
   }
 
   /**
-   * Faculty: Save Exam Mode toggle (ESE ON/OFF) & Exam Title to ExamConfig tab
+   * Faculty: Save Exam Mode toggle (ESE ON/OFF) & Exam Title
    */
   static async saveExamConfig(
     sheetUrl: string,
@@ -831,13 +897,16 @@ export class SheetService {
   }
 
   /**
-   * Fetch dynamic LAB and ESE Rubric criteria from RubricTemplates tab
+   * Fetch dynamic LAB and ESE Rubric criteria
    */
   static async fetchRubricTemplates(sheetUrl: string): Promise<DynamicRubricConfig> {
     if (!sheetUrl || !sheetUrl.startsWith('http')) return DEFAULT_RUBRIC_CONFIG;
     try {
       const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=getRubricTemplates&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (data && (Array.isArray(data.LAB) || Array.isArray(data.ESE))) {
@@ -889,7 +958,7 @@ export class SheetService {
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action: 'saveDraft', payload: draft }),
       });
       if (response.ok) {
@@ -906,7 +975,7 @@ export class SheetService {
     }
 
     try {
-      if ((draft.code || '').length <= 1500) {
+      if ((draft.code || '').length <= 1500 && !SheetService.isNodeDbApi(sheetUrl)) {
         const encoded = encodeURIComponent(JSON.stringify(draft));
         const getUrl = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}action=saveDraft&payload=${encoded}&t=${Date.now()}`;
         const response = await fetch(getUrl, { cache: 'no-store' });
@@ -924,11 +993,11 @@ export class SheetService {
       // Silent fallback to local draft storage
     }
 
-    return { success: false, error: 'Google Sheet sync unavailable (deploy latest Code.gs if Drafts tab is not active).' };
+    return { success: false, error: 'Database draft sync unavailable.' };
   }
 
   /**
-   * Student: Remove saved draft from Google Sheet Drafts tab when resetting boilerplate
+   * Student: Remove saved draft when resetting boilerplate
    */
   static async deleteDraft(
     sheetUrl: string,
@@ -944,7 +1013,7 @@ export class SheetService {
   }
 
   /**
-   * Student: Fetch saved code drafts from Google Sheet Drafts tab
+   * Student: Fetch saved code drafts
    */
   static async fetchDrafts(
     sheetUrl: string,
@@ -959,8 +1028,11 @@ export class SheetService {
         regNo: (regNo || '').trim().toUpperCase(),
         email: (email || '').trim().toLowerCase(),
       });
-      const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}${params.toString()}&t=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
+      const url = `${sheetUrl}${sheetUrl.includes('?') ? '&' : '?'}&${params.toString()}&t=${Date.now()}`.replace('?&', '?');
+      const response = await fetch(url, {
+        cache: 'no-store',
+        headers: SheetService.getFetchHeaders(sheetUrl, false),
+      });
       if (response.ok) {
         const data = await response.json();
         if (Array.isArray(data)) {

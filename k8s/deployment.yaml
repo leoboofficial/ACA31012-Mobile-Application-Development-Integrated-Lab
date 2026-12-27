@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mobilelabpro-runner
+  namespace: mobilelabpro
+  labels:
+    app: mobilelabpro-runner
+spec:
+  # 4 pods handle 40-50 concurrent lab/ESE students comfortably (~1-2s Java, ~5-8s Kotlin)
+  replicas: 4
+  selector:
+    matchLabels:
+      app: mobilelabpro-runner
+  template:
+    metadata:
+      labels:
+        app: mobilelabpro-runner
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: runner
+          # Push your ARM64/multi-arch image from java-runner/Dockerfile to OCIR or GHCR
+          image: ghcr.io/YOUR_GITHUB_USERNAME/mobilelabpro-runner:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: PORT
+              value: "3000"
+            - name: NODE_ENV
+              value: "production"
+          envFrom:
+            - secretRef:
+                name: mobilelabpro-secrets
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "384Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1024Mi"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 3

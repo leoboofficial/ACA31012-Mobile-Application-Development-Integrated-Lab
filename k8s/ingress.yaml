@@ -1,0 +1,29 @@
+# Prerequisite: install ingress-nginx & cert-manager on OKE, and create a ClusterIssuer named "letsencrypt-prod"
+# Replace mobilelab-runner.duckdns.org with your DuckDNS or custom domain pointing to the OCI Load Balancer IP
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mobilelabpro-ingress
+  namespace: mobilelabpro
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "35"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "35"
+    nginx.ingress.kubernetes.io/proxy-body-size: "4m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - mobilelab-runner.duckdns.org
+      secretName: mobilelabpro-tls
+  rules:
+    - host: mobilelab-runner.duckdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mobilelabpro-runner-svc
+                port:
+                  number: 80

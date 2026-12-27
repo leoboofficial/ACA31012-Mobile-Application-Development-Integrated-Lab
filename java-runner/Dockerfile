@@ -34,8 +34,8 @@ RUN if [ -d "java-runner" ]; then \
       cp -rf java-runner/* /app/; \
     fi
 
-# Clean install of runtime dependencies (cors and express)
-RUN npm install cors express --omit=dev --no-audit --no-fund
+# Clean install of runtime dependencies (cors, express, @supabase/supabase-js)
+RUN npm install --omit=dev --no-audit --no-fund
 
 # Ensure sandbox user has full access to temporary execution workspaces
 RUN chown -R sandbox:sandbox /tmp && chmod 777 /tmp

@@ -36,6 +36,8 @@ jobs:
           touch dist/.nojekyll
         env:
           VITE_APPS_SCRIPT_URL: ${{ secrets.VITE_APPS_SCRIPT_URL || vars.VITE_APPS_SCRIPT_URL }}
+          VITE_DB_PROVIDER: ${{ secrets.VITE_DB_PROVIDER || vars.VITE_DB_PROVIDER }}
+          VITE_DB_API_URL: ${{ secrets.VITE_DB_API_URL || vars.VITE_DB_API_URL }}
           VITE_RENDER_SERVICE_URL: ${{ secrets.VITE_RENDER_SERVICE_URL || vars.VITE_RENDER_SERVICE_URL }}
           VITE_API_SECRET: ${{ secrets.VITE_API_SECRET || vars.VITE_API_SECRET }}
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.VITE_GOOGLE_CLIENT_ID || vars.VITE_GOOGLE_CLIENT_ID }}

@@ -134,25 +134,49 @@ export default function App() {
   const [settings] = useState<SystemSettings>(() => {
     const rawRenderUrl = ((import.meta as any).env.VITE_RENDER_SERVICE_URL || '').trim().replace(/\/+$/, '');
     const normalizedRenderUrl =
-      rawRenderUrl && !rawRenderUrl.endsWith('/execute') && rawRenderUrl.startsWith('http')
+      rawRenderUrl && !rawRenderUrl.includes(',') && !rawRenderUrl.endsWith('/execute') && rawRenderUrl.startsWith('http')
         ? `${rawRenderUrl}/execute`
         : rawRenderUrl;
 
+    const firstRenderBase =
+      rawRenderUrl
+        .split(/[,;\n]+/)
+        .map((u: string) => u.trim().replace(/\/+$/, '').replace(/\/execute$/i, ''))
+        .find((u: string) => u.startsWith('http') && !u.includes('YOUR-RENDER-APP-NAME')) || '';
+
+    const dbProvider = ((import.meta as any).env.VITE_DB_PROVIDER || '').trim().toLowerCase();
+    const envDbApiUrl = ((import.meta as any).env.VITE_DB_API_URL || '').trim().replace(/\/+$/, '');
     const envSheetsUrl = ((import.meta as any).env.VITE_APPS_SCRIPT_URL || '').trim();
     const savedSheetsUrl = !envSheetsUrl && typeof window !== 'undefined'
       ? (localStorage.getItem('javalab_sheets_url') || '').trim()
       : '';
 
+    const resolvedDbUrl =
+      dbProvider === 'supabase'
+        ? envDbApiUrl || (firstRenderBase ? `${firstRenderBase}/api/db` : '')
+        : envSheetsUrl || savedSheetsUrl || envDbApiUrl || (firstRenderBase ? `${firstRenderBase}/api/db` : '');
+
+    const resolvedApiSecret = ((import.meta as any).env.VITE_API_SECRET || '').trim();
+    if (resolvedApiSecret) {
+      SheetService.setApiSecret(resolvedApiSecret);
+    }
+
     return {
       renderServiceUrl: normalizedRenderUrl,
-      apiSecret: ((import.meta as any).env.VITE_API_SECRET || '').trim(),
-      googleSheetsUrl: envSheetsUrl || savedSheetsUrl,
+      apiSecret: resolvedApiSecret,
+      googleSheetsUrl: resolvedDbUrl,
       enforceFullscreen: true,
       blockCopyPaste: true,
       trackTabSwitches: true,
       useBuiltinRunner: false,
     };
   });
+
+  const isSupabaseDb = /\/api\/db(?:[/?]|$)/i.test(settings.googleSheetsUrl || '');
+  const dbLabel = isSupabaseDb ? 'Supabase Database' : 'Google Sheet';
+  const dbHint = isSupabaseDb
+    ? 'Check Kubernetes runner / Supabase secrets.'
+    : 'Check Apps Script deployment.';
 
   const [isInitialSheetSync, setIsInitialSheetSync] = useState<boolean>(() =>
     Boolean(settings.googleSheetsUrl && settings.googleSheetsUrl.startsWith('http'))
@@ -329,17 +353,17 @@ export default function App() {
 
     // 2. Sync to live Google Sheet Exercises tab with Starter Code
     if (settings.googleSheetsUrl) {
-      showToast(`Saving "${newEx.title}" to Google Sheet...`);
+      showToast(`Saving "${newEx.title}" to ${dbLabel}...`);
       const syncResult = await SheetService.saveExercise(settings.googleSheetsUrl, newEx);
       if (syncResult.success) {
-        showToast(`Synced "${newEx.title}" to Google Sheet Exercises tab with Starter Code!`);
+        showToast(`Synced "${newEx.title}" to ${dbLabel} with Starter Code!`);
         const fresh = await SheetService.fetchActiveExercises(settings.googleSheetsUrl);
         if (fresh !== null) setExercises(fresh);
       } else {
-        showToast(`Saved locally. Warning: ${syncResult.message || 'Check Apps Script deployment.'}`, 'warn');
+        showToast(`Saved locally. Warning: ${syncResult.message || dbHint}`, 'warn');
       }
     } else {
-      showToast(`Exercise "${newEx.title}" scheduled locally (Google Sheet URL not configured).`, 'warn');
+      showToast(`Exercise "${newEx.title}" scheduled locally (database URL not configured).`, 'warn');
     }
   };
 
@@ -351,50 +375,50 @@ export default function App() {
     if (settings.googleSheetsUrl) {
       const res = await SheetService.deleteExercise(settings.googleSheetsUrl, exerciseId);
       if (res.success) {
-        showToast(`Removed "${target?.title || exerciseId}" from portal and Google Sheet.`);
+        showToast(`Removed "${target?.title || exerciseId}" from portal and ${dbLabel}.`);
       } else {
-        showToast(`Removed locally. Warning: ${res.message || res.error || 'Check Apps Script deployment.'}`, 'warn');
+        showToast(`Removed locally. Warning: ${res.message || res.error || dbHint}`, 'warn');
       }
     } else {
       showToast(`Removed "${target?.title || exerciseId}" locally.`);
     }
   };
 
-  // Faculty: Add student to roster & Google Sheet
+  // Faculty: Add student to roster & database
   const handleAddStudent = async (newStu: StudentRecord) => {
     setStudents((prev) => [newStu, ...prev]);
     if (settings.googleSheetsUrl) {
       const res = await SheetService.saveStudent(settings.googleSheetsUrl, newStu);
       if (res.success) {
-        showToast(`Student ${newStu.name} (${newStu.regNo}) synced to Students sheet!`);
+        showToast(`Student ${newStu.name} (${newStu.regNo}) synced to ${dbLabel}!`);
         return;
       }
     }
     showToast(`Student ${newStu.name} (${newStu.regNo}) added locally.`);
   };
 
-  // Coordinator: Refresh Course Handlers (Faculty tab) from Google Sheet
+  // Coordinator: Refresh Course Handlers from database
   const handleRefreshFaculty = async () => {
     if (!settings.googleSheetsUrl) {
-      showToast('Google Sheets URL is not configured.', 'warn');
+      showToast('Database URL is not configured.', 'warn');
       return;
     }
     const freshFaculty = await SheetService.fetchFaculty(settings.googleSheetsUrl);
     if (freshFaculty !== null) {
       setFaculty(freshFaculty);
-      showToast(`Synced ${freshFaculty.length} course teacher(s) from Google Sheet.`);
+      showToast(`Synced ${freshFaculty.length} course teacher(s) from ${dbLabel}.`);
     } else {
-      showToast('Unable to reach Google Sheet right now.', 'warn');
+      showToast(`Unable to reach ${dbLabel} right now.`, 'warn');
     }
   };
 
-  // Coordinator: Add or Edit Course Handler in Google Sheet Faculty tab
+  // Coordinator: Add or Edit Course Handler in database
   const handleSaveFaculty = async (
     handler: FacultyRecord,
     originalEmail?: string
   ): Promise<{ success: boolean; message?: string; error?: string }> => {
     if (!settings.googleSheetsUrl) {
-      return { success: false, error: 'Google Sheets URL is not configured.' };
+      return { success: false, error: 'Database URL is not configured.' };
     }
     const res = await SheetService.saveFaculty(settings.googleSheetsUrl, handler, originalEmail);
     if (res.success) {
@@ -411,7 +435,7 @@ export default function App() {
           return [...prev, handler];
         });
       }
-      showToast(res.message || `Saved ${handler.name} to Faculty sheet!`);
+      showToast(res.message || `Saved ${handler.name} to ${dbLabel}!`);
     }
     return res;
   };
@@ -421,13 +445,13 @@ export default function App() {
     try {
       localStorage.setItem(COORDINATOR_STORAGE_KEY, JSON.stringify(updated));
     } catch (e) {}
-    showToast('Coordinator password & profile updated in Google Sheet!');
+    showToast(`Coordinator password & profile updated in ${dbLabel}!`);
   };
 
-  // Faculty: Manually trigger re-sync from Google Sheets
+  // Faculty: Manually trigger re-sync from database
   const handleRefreshFromSheets = async () => {
     if (settings.googleSheetsUrl) {
-      showToast('Syncing exercises, submissions, evaluations, violations & ESE config from Google Sheet...');
+      showToast(`Syncing exercises, submissions, evaluations, violations & ESE config from ${dbLabel}...`);
       const summary = await syncAllFromSheets(settings.googleSheetsUrl);
       if (summary) {
         showToast(
@@ -435,7 +459,7 @@ export default function App() {
         );
       }
     } else {
-      showToast('Google Sheets URL is not configured.', 'warn');
+      showToast('Database URL is not configured.', 'warn');
     }
   };
 
@@ -447,7 +471,7 @@ export default function App() {
       if (res.success) {
         showToast(res.message || `ESE Practical Mode ${nextConfig.eseEnabled ? 'ENABLED' : 'DISABLED'}`);
       } else {
-        showToast(res.error || 'Updated locally. Check Apps Script deployment.', 'warn');
+        showToast(res.error || `Updated locally. ${dbHint}`, 'warn');
       }
     } else {
       showToast(`ESE Practical Mode ${nextConfig.eseEnabled ? 'ENABLED' : 'DISABLED'} locally.`);
@@ -460,9 +484,9 @@ export default function App() {
     if (settings.googleSheetsUrl) {
       const res = await SheetService.saveRubricTemplates(settings.googleSheetsUrl, nextRubrics);
       if (res.success) {
-        showToast(res.message || 'LAB & ESE rubrics saved to Google Sheet!');
+        showToast(res.message || `LAB & ESE rubrics saved to ${dbLabel}!`);
       } else {
-        showToast(res.error || 'Saved locally. Check Apps Script deployment.', 'warn');
+        showToast(res.error || `Saved locally. ${dbHint}`, 'warn');
       }
     } else {
       showToast('LAB & ESE rubrics updated locally.');
@@ -495,9 +519,9 @@ export default function App() {
     if (settings.googleSheetsUrl) {
       const res = await SheetService.saveEvaluation(settings.googleSheetsUrl, normalizedEval);
       if (res.success) {
-        showToast(`Synced ${evalType} evaluation to Google Sheet Evaluations tab!`);
+        showToast(`Synced ${evalType} evaluation to ${dbLabel}!`);
       } else {
-        showToast(`Saved locally. ${res.message || 'Check Apps Script deployment.'}`, 'warn');
+        showToast(`Saved locally. ${res.message || dbHint}`, 'warn');
       }
     }
   };
@@ -678,7 +702,7 @@ export default function App() {
     if (settings.googleSheetsUrl) {
       const res = await SheetService.submitLabRecord(settings.googleSheetsUrl, normalized);
       if (res.success) {
-        showToast('Record submission synced to Google Sheet Evaluations tab!');
+        showToast(`Record submission synced to ${dbLabel}!`);
       }
     }
   };
@@ -750,7 +774,7 @@ export default function App() {
       officialSub.score === 100 ? 'success' : 'warn'
     );
 
-    // Sync submission and proctoring violations to Google Sheet if configured in .env
+    // Sync submission and proctoring violations to configured database
     if (settings.googleSheetsUrl) {
       const synced = await SheetService.saveSubmission(
         settings.googleSheetsUrl,
@@ -758,7 +782,7 @@ export default function App() {
         sessionViolations
       );
       if (synced) {
-        showToast('Official submission & violations synced to Google Sheet!');
+        showToast(`Official submission & violations synced to ${dbLabel}!`);
       }
     }
   };

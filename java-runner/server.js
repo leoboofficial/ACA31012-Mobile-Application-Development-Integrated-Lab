@@ -3,6 +3,7 @@ const cors = require('cors');
 const { exec, execSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { createDbRouter } = require('./dbRoutes');
 
 const app = express();
 app.use(cors());
@@ -64,15 +65,18 @@ const HAS_JAVAC = checkCommand('javac');
 const HAS_KOTLIN = checkCommand('kotlinc');
 const HAS_XMLLINT = checkCommand('xmllint');
 
+const HAS_SUPABASE = Boolean((process.env.SUPABASE_URL || '').trim() && (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim());
+
 app.get('/', (req, res) => {
   res.json({
     status: 'online',
-    service: 'MobileLabPro Android Execution Runner',
+    service: 'MobileLabPro Android Execution Runner & Database API',
     course: 'ACA31012 Mobile Application Development',
     jdk: 'Eclipse Temurin OpenJDK 17',
     javacEnabled: HAS_JAVAC,
     kotlinEnabled: HAS_KOTLIN,
     xmlValidatorEnabled: HAS_XMLLINT,
+    supabaseEnabled: HAS_SUPABASE,
     androidHarness: true,
     timestamp: new Date().toISOString(),
   });
@@ -81,6 +85,8 @@ app.get('/', (req, res) => {
 app.get('/health', (req, res) => {
   res.status(200).send('OK');
 });
+
+app.use('/api/db', createDbRouter({ API_SECRET }));
 
 function checkAuth(req, res, next) {
   const apiKey = req.headers['x-api-key'];

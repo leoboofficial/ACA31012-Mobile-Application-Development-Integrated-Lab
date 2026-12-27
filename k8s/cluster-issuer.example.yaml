@@ -1,0 +1,17 @@
+# Apply this once AFTER installing cert-manager on OKE:
+# Replace YOUR_EMAIL@hindustanuniv.ac.in with your real email address, then run:
+#   kubectl apply -f k8s/cluster-issuer.example.yaml
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: YOUR_EMAIL@hindustanuniv.ac.in
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: nginx
