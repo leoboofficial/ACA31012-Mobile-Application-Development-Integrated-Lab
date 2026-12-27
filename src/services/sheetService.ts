@@ -146,11 +146,20 @@ export class SheetService {
         headers: SheetService.getFetchHeaders(sheetUrl, false),
       });
       if (!response.ok) {
+        let serverError = '';
+        try {
+          const errJson = await response.json();
+          if (errJson && errJson.error) serverError = String(errJson.error);
+        } catch {
+          // Ignore non-JSON error body
+        }
         return {
           success: false,
-          error: SheetService.isNodeDbApi(sheetUrl)
-            ? `Database API returned HTTP ${response.status}. Check backend service and API key settings.`
-            : `Database endpoint returned HTTP ${response.status}. Verify Web App deployment permissions.`,
+          error:
+            serverError ||
+            (SheetService.isNodeDbApi(sheetUrl)
+              ? `Database API returned HTTP ${response.status}. Check backend service and API key settings.`
+              : `Database endpoint returned HTTP ${response.status}. Verify Web App deployment permissions.`),
         };
       }
       const rawText = await response.text();
@@ -695,14 +704,15 @@ export class SheetService {
     if (!sheetUrl || !sheetUrl.startsWith('http')) {
       return { success: false, error: 'Database URL (VITE_APPS_SCRIPT_URL or /api/db) is not configured.' };
     }
+    const isNodeDb = SheetService.isNodeDbApi(sheetUrl);
     try {
       const response = await fetch(sheetUrl, {
         method: 'POST',
         headers: SheetService.getFetchHeaders(sheetUrl, true),
         body: JSON.stringify({ action, payload }),
       });
+      const text = await response.text();
       if (response.ok) {
-        const text = await response.text();
         try {
           const parsed = JSON.parse(text);
           if (parsed && parsed.error) {
@@ -712,11 +722,33 @@ export class SheetService {
         } catch {
           return {
             success: false,
-            error: 'Apps Script returned HTML instead of JSON. Deploy Code.gs as a New version with "Who has access: Anyone".',
+            error: isNodeDb
+              ? 'Database API returned an unexpected non-JSON response. Check backend service status.'
+              : 'Apps Script returned HTML instead of JSON. Deploy Code.gs as a New version with "Who has access: Anyone".',
           };
         }
       }
-    } catch (err) {
+      if (isNodeDb) {
+        try {
+          const errParsed = JSON.parse(text);
+          if (errParsed && errParsed.error) {
+            return { success: false, error: String(errParsed.error) };
+          }
+        } catch {
+          // Ignore non-JSON error body
+        }
+        return {
+          success: false,
+          error: `Database API returned HTTP ${response.status}. Check Render logs and Supabase environment variables.`,
+        };
+      }
+    } catch (err: any) {
+      if (isNodeDb) {
+        return {
+          success: false,
+          error: `Unable to reach database backend (${err?.message || 'network error'}). Check if the Render service is running.`,
+        };
+      }
       console.warn(`POST ${action} failed, trying GET fallback:`, err);
     }
 

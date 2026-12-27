@@ -12,29 +12,78 @@ function createDbRouter({ API_SECRET }) {
   // Accept both application/json and text/plain JSON payloads (backward-compatible with Apps Script client fetch)
   router.use(express.json({ limit: '4mb', type: ['application/json', 'text/plain'] }));
 
-  const SUPABASE_URL = (process.env.SUPABASE_URL || '')
-    .trim()
-    .replace(/\/+$/, '')
-    .replace(/\/rest\/v1$/i, '');
-  const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const stripQuotes = (v) => String(v || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
 
-  const supabase =
-    SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-      ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        })
-      : null;
+  const SUPABASE_URL = stripQuotes(process.env.SUPABASE_URL)
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
+  const SUPABASE_SERVICE_ROLE_KEY = stripQuotes(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const EXPECTED_SECRET = stripQuotes(API_SECRET);
+
+  let supabaseConfigError = '';
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    supabaseConfigError =
+      'Supabase is not configured on this runner (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).';
+  } else if (!/^https?:\/\//i.test(SUPABASE_URL)) {
+    supabaseConfigError =
+      'Invalid SUPABASE_URL format. It must start with https:// (e.g. https://<project-ref>.supabase.co).';
+  } else if (SUPABASE_SERVICE_ROLE_KEY.startsWith('sb_publishable_')) {
+    supabaseConfigError =
+      'Wrong Supabase key configured: SUPABASE_SERVICE_ROLE_KEY must be the Secret key (sb_secret_...) or legacy service_role key, NOT the publishable key.';
+  }
+
+  let supabase = null;
+  if (!supabaseConfigError) {
+    try {
+      supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    } catch (initErr) {
+      supabaseConfigError = `Failed to initialize Supabase client: ${initErr?.message || initErr}`;
+    }
+  }
+
+  function formatDbError(err, fallback) {
+    const rawMsg = String(err?.message || err || fallback || 'Database error');
+    const code = String(err?.code || '');
+    const details = String(err?.details || '');
+    const hint = String(err?.hint || '');
+    const lower = `${rawMsg} ${details} ${hint}`.toLowerCase();
+
+    if (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      lower.includes('could not find the table') ||
+      (lower.includes('relation') && lower.includes('does not exist'))
+    ) {
+      return `Database table missing (${rawMsg}). Run supabase/schema.sql in Supabase Dashboard -> SQL Editor.`;
+    }
+    if (lower.includes('invalid api key') || lower.includes('jwt') || lower.includes('unauthorized')) {
+      return `Supabase rejected SUPABASE_SERVICE_ROLE_KEY (${rawMsg}). Copy the Secret key (sb_secret_...) or legacy service_role key into Render env vars.`;
+    }
+    if (lower.includes('fetch failed') || lower.includes('enotfound') || lower.includes('econnrefused')) {
+      return `Could not reach Supabase at ${SUPABASE_URL} (${rawMsg}). Verify SUPABASE_URL is https://<project-ref>.supabase.co without /rest/v1/.`;
+    }
+    if (lower.includes('permission denied')) {
+      return `Supabase permission denied (${rawMsg}). Verify you used the Secret key (sb_secret_...) or service_role key.`;
+    }
+    return code ? `${rawMsg} [${code}]` : rawMsg;
+  }
 
   // Enforce API secret on all /api/db requests
   router.use((req, res, next) => {
-    const apiKey = req.headers['x-api-key'];
-    if (apiKey !== API_SECRET) {
-      return res.status(403).json({ success: false, error: 'Unauthorized: Invalid API key' });
+    const apiKey = stripQuotes(req.headers['x-api-key']);
+    if (!EXPECTED_SECRET || apiKey !== EXPECTED_SECRET) {
+      return res.status(403).json({
+        success: false,
+        error: 'Unauthorized: Invalid API key (check VITE_API_SECRET matches Render API_SECRET).',
+      });
     }
     if (!supabase) {
       return res.status(503).json({
         success: false,
-        error: 'Supabase is not configured on this runner (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY).',
+        error: supabaseConfigError || 'Supabase is not configured on this runner.',
       });
     }
     next();
@@ -1103,8 +1152,11 @@ function createDbRouter({ API_SECRET }) {
           deviceId: query.deviceId || payload?.deviceId,
           portalRole: query.portalRole || payload?.portalRole,
         });
-      case 'setup':
-        return { success: true, message: 'Supabase PostgreSQL API is connected and ready.' };
+      case 'setup': {
+        const { error: pingErr } = await supabase.from('coordinator_auth').select('username').limit(1);
+        if (pingErr) throw pingErr;
+        return { success: true, message: 'Supabase PostgreSQL API is connected and schema is ready.' };
+      }
       default:
         return { success: false, error: `Unknown action: ${action}` };
     }
@@ -1128,7 +1180,7 @@ function createDbRouter({ API_SECRET }) {
       return res.json(result);
     } catch (err) {
       console.error('GET /api/db error:', err);
-      return res.status(500).json({ success: false, error: err?.message || 'Database query failed' });
+      return res.status(500).json({ success: false, error: formatDbError(err, 'Database query failed') });
     }
   });
 
@@ -1141,7 +1193,7 @@ function createDbRouter({ API_SECRET }) {
       return res.json(result);
     } catch (err) {
       console.error('POST /api/db error:', err);
-      return res.status(500).json({ success: false, error: err?.message || 'Database write failed' });
+      return res.status(500).json({ success: false, error: formatDbError(err, 'Database write failed') });
     }
   });
 
